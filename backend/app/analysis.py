@@ -34,6 +34,24 @@ def _apply_statutory_damages(drafts, metadata: Optional[Metadata]) -> None:
             d.damages_basis = remedy.basis
 
 
+def build_result(file_id: str, highlights: list) -> AnalysisResult:
+    """Roll findings up into the summary (overall risk, issue count, recovery).
+    Recovery counts each fixed statutory remedy once per statute (see remedy.damages_rows)."""
+    max_sev = max((_RISK_ORDER[h.severity] for h in highlights), default=0)
+    recovery = total_damages([h.model_dump() for h in highlights])
+    top = sorted([h for h in highlights if h.severity != Severity.favorable],
+                 key=lambda h: _RISK_ORDER[h.severity], reverse=True)[:3]
+    summary = AnalysisSummary(
+        overallRisk=_RISK_LABEL[max_sev],
+        issuesFound=len([h for h in highlights if h.severity != Severity.favorable]),
+        estimatedRecovery=f"${recovery:,.0f}",
+        topIssues=[TopIssue(title=h.category, severity=h.severity.value,
+                            amount=(f"${h.damages_estimate:,.0f}" if h.damages_estimate else None))
+                   for h in top],
+    )
+    return AnalysisResult(documentId=file_id, analysisSummary=summary, highlights=highlights)
+
+
 def analyze_document(file_id: str, pdf_path: str, redacted_pages: list[str],
                      llm: LLMService, embedder, store: VectorStore, registry: JobRegistry,
                      top_k: int = 6, metadata: Optional[Metadata] = None,
@@ -101,19 +119,7 @@ def analyze_document(file_id: str, pdf_path: str, redacted_pages: list[str],
         highlights = [build_highlight(d, pdf_path, i, spans_for(d.page))
                       for i, d in enumerate(drafts)]
 
-        max_sev = max((_RISK_ORDER[h.severity] for h in highlights), default=0)
-        recovery = total_damages([h.model_dump() for h in highlights])
-        top = sorted([h for h in highlights if h.severity != Severity.favorable],
-                     key=lambda h: _RISK_ORDER[h.severity], reverse=True)[:3]
-        summary = AnalysisSummary(
-            overallRisk=_RISK_LABEL[max_sev],
-            issuesFound=len([h for h in highlights if h.severity != Severity.favorable]),
-            estimatedRecovery=f"${recovery:,.0f}",
-            topIssues=[TopIssue(title=h.category, severity=h.severity.value,
-                                amount=(f"${h.damages_estimate:,.0f}" if h.damages_estimate else None))
-                       for h in top],
-        )
-        result = AnalysisResult(documentId=file_id, analysisSummary=summary, highlights=highlights)
+        result = build_result(file_id, highlights)
         registry.update(file_id, status="completed", progress=100, message="Analysis complete")
         return result
     except Exception as e:

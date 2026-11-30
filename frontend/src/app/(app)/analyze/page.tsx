@@ -5,7 +5,7 @@ const STEPS = [
   {
     n: "01",
     label: "Upload",
-    body: "Drop your rental agreement PDF. Personal details are redacted before anything leaves your device.",
+    body: "Drop your lease PDF. Names, addresses and contact details are stripped on our server before any text is sent to the AI model.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
         <path d="M10 13V5M10 5l-3.5 3.5M10 5l3.5 3.5" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -16,7 +16,7 @@ const STEPS = [
   {
     n: "02",
     label: "Analyse",
-    body: "Clause checks every paragraph against tenant-protection statutes and flags risky or illegal language.",
+    body: "Clause checks every paragraph against Massachusetts tenant-protection law and flags risky or illegal language.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
         <circle cx="9" cy="9" r="5.5" stroke="var(--accent)" strokeWidth="1.8" />
@@ -78,7 +78,7 @@ export default function AnalyzePage() {
           style={{ color: "var(--ink-muted)", letterSpacing: "-0.005em" }}
         >
           Spot potentially illegal, risky, or unfavourable clauses in your
-          rental agreement in seconds.
+          Massachusetts residential lease.
         </p>
       </div>
 
@@ -97,9 +97,14 @@ export default function AnalyzePage() {
           <span style={{ position: "relative", width: "5px", height: "5px", borderRadius: "50%", background: "var(--sev-favorable)", flexShrink: 0 }} />
         </span>
         <span className="text-xs" style={{ color: "var(--ink-subtle)", letterSpacing: "0.01em" }}>
-          Personal information is redacted before analysis.
+          Personal details are stripped on the server before text is sent to the AI model.
         </span>
       </div>
+      <p className="enter-4 mt-2 max-w-md text-center text-[11px] leading-relaxed text-[var(--ink-subtle)]">
+        Analysis is calibrated for <strong className="font-semibold">Massachusetts residential leases</strong>;
+        results for other states or commercial leases won&rsquo;t be reliable. Your PDF is stored so you
+        can reopen the results, and you can delete it from the results page at any time.
+      </p>
 
       {/* ── How it works ───────────────────────────────────────────────── */}
       <div className="enter-5 mt-14 w-full">

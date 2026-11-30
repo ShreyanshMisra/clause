@@ -1,33 +1,62 @@
 "use client";
 
-// Accounts are email + password. On login the backend returns a signed session
-// token, which we keep (with the email, for display) in module memory only —
-// never in localStorage — so an injected/XSS script can't read a persisted
-// token. Requests send it as `Authorization: Bearer <token>`. The tradeoff: a
-// full page refresh drops the in-memory session, so the user signs in again.
+import { useEffect, useState } from "react";
+import { api } from "./api";
 
-let _token: string | null = null;
-let _email: string | null = null;
+// The session lives in an HttpOnly cookie set by the backend, so it survives
+// reloads and is shared across tabs, while page scripts can never read the token.
+// Here we only cache *who* is signed in (from GET /me) for rendering.
 
-export function getUser(): string | null {
-  return _email;
+type Listener = (email: string | null) => void;
+const listeners = new Set<Listener>();
+let current: string | null | undefined; // undefined = not loaded yet
+let inflight: Promise<string | null> | null = null;
+const CHANNEL = "clause:auth";
+
+function publish(email: string | null, broadcast: boolean) {
+  current = email;
+  listeners.forEach((l) => l(email));
+  if (broadcast && typeof window !== "undefined") {
+    // Tell other tabs to re-check (no token is ever written to storage).
+    try { localStorage.setItem(CHANNEL, String(Date.now())); } catch { /* private mode */ }
+  }
 }
 
-export function getToken(): string | null {
-  return _token;
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === CHANNEL) { inflight = null; void loadSession(true); }
+  });
 }
 
-export function setSession(email: string, token: string): void {
-  _email = email;
-  _token = token;
-  // Let other tabs / the shell react to sign-in/out.
-  if (typeof window !== "undefined") window.dispatchEvent(new Event("clause:auth"));
+/** Resolve the signed-in email (null for guests), fetching /me once per page load. */
+export function loadSession(force = false): Promise<string | null> {
+  if (!force && current !== undefined) return Promise.resolve(current);
+  if (!force && inflight) return inflight;
+  inflight = api.me()
+    .then((r) => r.email)
+    .catch(() => null)
+    .then((email) => { publish(email, false); return email; });
+  return inflight;
 }
 
-export function clearUser(): void {
-  _email = null;
-  _token = null;
-  if (typeof window !== "undefined") window.dispatchEvent(new Event("clause:auth"));
+export function setSignedIn(email: string): void {
+  publish(email, true);
+}
+
+export async function signOut(): Promise<void> {
+  await api.logout().catch(() => {});
+  publish(null, true);
+}
+
+/** React hook: `undefined` while loading, then the email or `null`. */
+export function useSession(): string | null | undefined {
+  const [email, setEmail] = useState<string | null | undefined>(current);
+  useEffect(() => {
+    listeners.add(setEmail);
+    void loadSession().then(setEmail);
+    return () => { listeners.delete(setEmail); };
+  }, []);
+  return email;
 }
 
 export function isValidEmail(email: string): boolean {

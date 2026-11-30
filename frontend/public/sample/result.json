@@ -1,0 +1,437 @@
+{
+ "documentId": "sample",
+ "documentMetadata": {
+  "parties": {
+   "landlord": "Harborview Rental Group LLC",
+   "tenant": "Jordan Ellery",
+   "property": "27 Larchmont Street, Apt 3, Somerville, MA 02143"
+  },
+  "monthlyRent": "$2,400",
+  "leaseTerm": "12 months (Sep 1, 2026 \u2013 Aug 31, 2027)",
+  "securityDeposit": "$4,800"
+ },
+ "deidentificationSummary": {
+  "redactedEntities": {
+   "PERSON": 3,
+   "ADDRESS": 2,
+   "PHONE": 1,
+   "EMAIL": 1
+  },
+  "totalRedacted": 7,
+  "method": "regex + spaCy/Presidio NER, on-server"
+ },
+ "analysisSummary": {
+  "overallRisk": "Critical",
+  "issuesFound": 7,
+  "estimatedRecovery": "$16,800",
+  "topIssues": [
+   {
+    "title": "Excessive security deposit",
+    "severity": "illegal",
+    "amount": "$14,400"
+   },
+   {
+    "title": "Deposit forfeiture clause",
+    "severity": "illegal",
+    "amount": "$14,400"
+   },
+   {
+    "title": "Landlord's broker fee",
+    "severity": "illegal",
+    "amount": "$2,400"
+   }
+  ]
+ },
+ "highlights": [
+  {
+   "id": "f0",
+   "page": 1,
+   "quoted_text": "a security deposit of $4,800, equal to two months' rent",
+   "category": "Excessive security deposit",
+   "severity": "illegal",
+   "color": "red",
+   "statute_citation": "M.G.L. c.186 \u00a7 15B",
+   "statute_id": "186-15B",
+   "explanation": "Massachusetts caps a security deposit at one month's rent. This lease asks for two.",
+   "damages_estimate": 14400.0,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 321.9580078125,
+     "x2": 521.3163452148438,
+     "y2": 351.62310791015625,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 1
+    },
+    "rects": [
+     {
+      "x1": 389.99267578125,
+      "y1": 321.9580078125,
+      "x2": 521.3163452148438,
+      "y2": 336.385009765625,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 1
+     },
+     {
+      "x1": 72.0,
+      "y1": 337.19610595703125,
+      "x2": 188.98049926757812,
+      "y2": 351.62310791015625,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 1
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "c.186 \u00a715B(1)(b) limits upfront charges to first and last month's rent, a deposit of no more than one month's rent, and a lock fee. A $4,800 deposit on $2,400 rent exceeds that cap.",
+   "severity_rationale": "Collecting more than the statutory maximum is unlawful outright.",
+   "recommended_action": "Ask for the excess $2,400 back in writing; keep proof of payment.",
+   "confidence": 0.95,
+   "statute_quote": "At the start of a tenancy a landlord may not require more than: the first month's rent, the last month's rent, a security deposit equal to no more than one month's rent, and the cost of a new lock and key. A security deposit must be held in a separate, interest-bearing account in a Massachusetts bank, and the tenant must receive a receipt identifying the bank and account within 30 days. The landlord must pay the tenant 5 percent interest (or the actual interest earned) each year. Within 30 days of receiving the deposit or the start of the tenancy, the landlord must give the tenant a signed statement of the condition of the premises. Within 30 days after the tenancy ends the landlord must return the deposit with interest, less only lawful deductions for unpaid rent, an agreed increase in real estate taxes, or reasonable damage beyond ordinary wear and tear, supported by a sworn, itemized list of damages with documentation. A landlord who fails to return the deposit within 30 days, fails to provide the itemized list, holds the deposit in a commingled account, or uses a lease with a clause forfeiting the deposit, forfeits the deposit and is liable for three times the amount wrongfully withheld, plus 5 percent interest, court costs, and reasonable attorney's fees.",
+   "damages_basis": "Treble the security deposit under M.G.L. c.186 \u00a715B(6)(e)."
+  },
+  {
+   "id": "f1",
+   "page": 1,
+   "quoted_text": "The security deposit is non-refundable if Tenant vacates the Premises before the end of the term.",
+   "category": "Deposit forfeiture clause",
+   "severity": "illegal",
+   "color": "red",
+   "statute_citation": "M.G.L. c.186 \u00a7 15B",
+   "statute_id": "186-15B",
+   "explanation": "A clause forfeiting the deposit is void, and using one exposes the landlord to treble damages.",
+   "damages_estimate": 14400.0,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 337.19610595703125,
+     "x2": 519.8778076171875,
+     "y2": 366.8612365722656,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 1
+    },
+    "rects": [
+     {
+      "x1": 194.81851196289062,
+      "y1": 337.19610595703125,
+      "x2": 519.8778076171875,
+      "y2": 351.62310791015625,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 1
+     },
+     {
+      "x1": 72.0,
+      "y1": 352.4342346191406,
+      "x2": 195.74252319335938,
+      "y2": 366.8612365722656,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 1
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "\u00a715B(7) makes a lease provision forfeiting the deposit unenforceable and \u00a715B(6)(e) imposes liability for three times the deposit.",
+   "severity_rationale": "An express forfeiture clause triggers the statute's penalty.",
+   "recommended_action": "Do not rely on this clause; demand the deposit be held in a separate interest-bearing account with a bank receipt.",
+   "confidence": 0.9,
+   "statute_quote": "At the start of a tenancy a landlord may not require more than: the first month's rent, the last month's rent, a security deposit equal to no more than one month's rent, and the cost of a new lock and key. A security deposit must be held in a separate, interest-bearing account in a Massachusetts bank, and the tenant must receive a receipt identifying the bank and account within 30 days. The landlord must pay the tenant 5 percent interest (or the actual interest earned) each year. Within 30 days of receiving the deposit or the start of the tenancy, the landlord must give the tenant a signed statement of the condition of the premises. Within 30 days after the tenancy ends the landlord must return the deposit with interest, less only lawful deductions for unpaid rent, an agreed increase in real estate taxes, or reasonable damage beyond ordinary wear and tear, supported by a sworn, itemized list of damages with documentation. A landlord who fails to return the deposit within 30 days, fails to provide the itemized list, holds the deposit in a commingled account, or uses a lease with a clause forfeiting the deposit, forfeits the deposit and is liable for three times the amount wrongfully withheld, plus 5 percent interest, court costs, and reasonable attorney's fees.",
+   "damages_basis": "Treble the security deposit under M.G.L. c.186 \u00a715B(6)(e)."
+  },
+  {
+   "id": "f2",
+   "page": 1,
+   "quoted_text": "Tenant shall pay the broker fee of the leasing agent engaged by Landlord",
+   "category": "Landlord's broker fee",
+   "severity": "illegal",
+   "color": "red",
+   "statute_citation": "Massachusetts broker-fee law (effective Aug. 1, 2025)",
+   "statute_id": "broker-fee-2025",
+   "explanation": "Since August 1, 2025, a tenant can't be charged a broker fee for a broker the landlord hired.",
+   "damages_estimate": 2400.0,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 389.62249755859375,
+     "x2": 412.872314453125,
+     "y2": 404.04949951171875,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 1
+    },
+    "rects": [
+     {
+      "x1": 72.0,
+      "y1": 389.62249755859375,
+      "x2": 412.872314453125,
+      "y2": 404.04949951171875,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 1
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "The 2025 broker-fee law lets a landlord pass a broker fee to a tenant only when the tenant hired the broker; here the landlord engaged the agent.",
+   "severity_rationale": "Shifting a landlord-hired broker's fee is prohibited and actionable under c.93A.",
+   "recommended_action": "Refuse to pay, or request a refund if already paid.",
+   "confidence": 0.9,
+   "statute_quote": "As of August 1, 2025, a residential tenant may only be required to pay a real-estate broker's fee if the tenant is the party who hired the broker. A landlord may not shift the cost of a broker the landlord engaged onto the tenant. This applies to leases entered on or after the effective date. Improperly charging a tenant a landlord-hired broker's fee is treated as an unfair or deceptive practice, exposing the violator to M.G.L. c.93A remedies, including up to treble damages and attorney's fees. (Leases executed before August 1, 2025 are governed by the prior rule.)",
+   "damages_basis": "Up to treble damages under M.G.L. c.93A for an improperly charged broker fee; shown at the fee amount."
+  },
+  {
+   "id": "f3",
+   "page": 2,
+   "quoted_text": "Tenant waives the warranty of habitability and is solely responsible for all repairs to the Premises",
+   "category": "Waiver of habitability",
+   "severity": "illegal",
+   "color": "red",
+   "statute_citation": "Boston Housing Authority v. Hemingway, 363 Mass. 184 (1973)",
+   "statute_id": "case-hemingway",
+   "explanation": "Every Massachusetts lease includes a warranty of habitability that can't be waived; the landlord must keep the unit fit to live in.",
+   "damages_estimate": null,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 77.9999771118164,
+     "x2": 496.85125732421875,
+     "y2": 107.6651382446289,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 2
+    },
+    "rects": [
+     {
+      "x1": 243.58050537109375,
+      "y1": 77.9999771118164,
+      "x2": 496.85125732421875,
+      "y2": 92.4269790649414,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     },
+     {
+      "x1": 72.0,
+      "y1": 93.2381362915039,
+      "x2": 265.14752197265625,
+      "y2": 107.6651382446289,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "Under Boston Housing Authority v. Hemingway, an 'as is' clause or a waiver of habitability is void, so repair duties for heat, hot water and plumbing remain with the landlord.",
+   "severity_rationale": "It purports to strip a non-waivable protection.",
+   "recommended_action": "Report serious conditions to the local board of health; you may withhold rent or repair-and-deduct only after following the rules.",
+   "confidence": 0.9,
+   "statute_quote": "The Supreme Judicial Court held that every residential lease \u2014 written or oral, for a term or at will \u2014 carries an implied warranty that the premises are fit for human habitation and will remain so, replacing the old rule of caveat emptor. The landlord's duty to deliver and maintain habitable premises and the tenant's duty to pay rent are mutually dependent. A tenant may raise a breach of the warranty as a defense to a claim for rent, and damages are measured by the difference between the value of the premises as warranted and their value in the defective condition. A lease clause requiring the tenant to accept the premises 'as is' or waiving the warranty of habitability is void.",
+   "damages_basis": ""
+  },
+  {
+   "id": "f4",
+   "page": 2,
+   "quoted_text": "Landlord shall supply heat sufficient to keep every habitable room at not less than 68 degrees Fahrenheit",
+   "category": "Heat requirement",
+   "severity": "favorable",
+   "color": "green",
+   "statute_citation": "105 CMR 410.180",
+   "statute_id": "105CMR-410.180",
+   "explanation": "This tracks the State Sanitary Code's heating-season minimum. Good for you.",
+   "damages_estimate": null,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 145.66452026367188,
+     "x2": 524.8863525390625,
+     "y2": 175.32962036132812,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 2
+    },
+    "rects": [
+     {
+      "x1": 247.07701110839844,
+      "y1": 145.66452026367188,
+      "x2": 524.8863525390625,
+      "y2": 160.09152221679688,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     },
+     {
+      "x1": 72.0,
+      "y1": 160.90261840820312,
+      "x2": 278.6085205078125,
+      "y2": 175.32962036132812,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "105 CMR 410.180 requires at least 68\u00b0F by day from Sept 15 to May 31; the clause restates that duty.",
+   "severity_rationale": "It confirms an existing legal protection.",
+   "recommended_action": "Keep a temperature log if the heat ever falls short.",
+   "confidence": 0.85,
+   "statute_quote": "During the heating season (September 15 through May 31), the owner must provide heat in every habitable room and every room containing a toilet, shower, or bathtub sufficient to maintain at least 68 degrees Fahrenheit between 7:00 A.M. and 11:00 P.M. and at least 64 degrees Fahrenheit between 11:01 P.M. and 6:59 A.M. The heating system may not cause any room to exceed 78 degrees Fahrenheit. A lease clause making the tenant responsible for heat the owner is required to provide, or waiving these minimums, does not relieve the owner of this duty.",
+   "damages_basis": ""
+  },
+  {
+   "id": "f5",
+   "page": 2,
+   "quoted_text": "Tenant waives any notice to quit.",
+   "category": "Waiver of notice to quit",
+   "severity": "illegal",
+   "color": "red",
+   "statute_citation": "M.G.L. c.186 \u00a7 15A",
+   "statute_id": "186-15A",
+   "explanation": "You can't sign away the 14-day notice to quit required before an eviction for nonpayment.",
+   "damages_estimate": null,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 199.15402221679688,
+     "x2": 224.9114990234375,
+     "y2": 213.58102416992188,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 2
+    },
+    "rects": [
+     {
+      "x1": 72.0,
+      "y1": 199.15402221679688,
+      "x2": 224.9114990234375,
+      "y2": 213.58102416992188,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "c.186 \u00a715A voids any lease term waiving the \u00a711 or \u00a712 notices, by any words whatsoever.",
+   "severity_rationale": "Void statutory-notice waiver.",
+   "recommended_action": "Know that the landlord still must serve a proper notice and go to court.",
+   "confidence": 0.95,
+   "statute_quote": "Any provision of a residential lease or rental agreement by which a tenant waives, by any words whatsoever, the notices required under section 11 (14-day notice to quit for nonpayment) or section 12 (notice to terminate a tenancy at will) is against public policy and void. A lease term purporting to let the landlord skip or shorten these statutory notices before eviction is unenforceable.",
+   "damages_basis": ""
+  },
+  {
+   "id": "f6",
+   "page": 2,
+   "quoted_text": "Landlord may change the locks and remove Tenant's belongings from the Premises without further notice or court order.",
+   "category": "Self-help eviction",
+   "severity": "illegal",
+   "color": "red",
+   "statute_citation": "M.G.L. c.184 \u00a7 18",
+   "statute_id": "184-18",
+   "explanation": "Lockouts are illegal in Massachusetts; only a court can remove a tenant.",
+   "damages_estimate": null,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 199.15402221679688,
+     "x2": 523.7313842773438,
+     "y2": 228.81912231445312,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 2
+    },
+    "rects": [
+     {
+      "x1": 405.24920654296875,
+      "y1": 199.15402221679688,
+      "x2": 523.7313842773438,
+      "y2": 213.58102416992188,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     },
+     {
+      "x1": 72.0,
+      "y1": 214.39212036132812,
+      "x2": 508.1806945800781,
+      "y2": 228.81912231445312,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "c.184 \u00a718 bars recovering possession except through court process; a lease clause authorizing re-entry without process is void.",
+   "severity_rationale": "Authorizes conduct the statute expressly forbids.",
+   "recommended_action": "If locked out, call the police and seek an emergency court order.",
+   "confidence": 0.95,
+   "statute_quote": "No person may attempt to recover possession of a dwelling unit from a tenant except through a lawful court process such as summary process. Self-help measures \u2014 changing the locks, removing the tenant's belongings, shutting off utilities, or otherwise forcing a tenant out without a court order \u2014 are unlawful even if the tenancy has ended or rent is unpaid. A lease clause purporting to authorize a landlord to re-enter and take possession without court process is void, and the tenant may recover damages.",
+   "damages_basis": ""
+  },
+  {
+   "id": "f7",
+   "page": 2,
+   "quoted_text": "Landlord shall not be liable for any injury, loss or damage to Tenant or Tenant's property, even if caused by the negligence of Landlord",
+   "category": "Negligence liability waiver",
+   "severity": "high",
+   "color": "orange",
+   "statute_citation": "M.G.L. c.186 \u00a7 15",
+   "statute_id": "186-15",
+   "explanation": "A landlord can't contract out of liability for its own negligence in a residential lease.",
+   "damages_estimate": null,
+   "position": {
+    "boundingRect": {
+     "x1": 72.0,
+     "y1": 252.64352416992188,
+     "x2": 518.134765625,
+     "y2": 282.3086242675781,
+     "width": 612.0,
+     "height": 792.0,
+     "pageNumber": 2
+    },
+    "rects": [
+     {
+      "x1": 72.0,
+      "y1": 252.64352416992188,
+      "x2": 518.134765625,
+      "y2": 267.0705261230469,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     },
+     {
+      "x1": 72.0,
+      "y1": 267.8816223144531,
+      "x2": 246.5204620361328,
+      "y2": 282.3086242675781,
+      "width": 612.0,
+      "height": 792.0,
+      "pageNumber": 2
+     }
+    ],
+    "pageWidth": 612.0,
+    "pageHeight": 792.0
+   },
+   "legal_reasoning": "c.186 \u00a715 voids provisions by which a tenant waives legal rights and remedies, including claims for the landlord's negligence.",
+   "severity_rationale": "Unenforceable, but signals a landlord who may resist claims.",
+   "recommended_action": "Keep renter's insurance and document any damage promptly.",
+   "confidence": 0.85,
+   "statute_quote": "Any provision of a lease or other rental agreement by which a tenant waives, or purports to waive, rights and remedies provided by law is against public policy and void. A landlord may not require a tenant to agree to terms that strip statutory protections such as the warranty of habitability or security-deposit rights.",
+   "damages_basis": ""
+  }
+ ]
+}

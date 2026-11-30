@@ -61,10 +61,13 @@ export function GooeyAuthForm({
   onSubmit,
   busy,
   error,
+  newPassword = false,
 }: {
   onSubmit: (email: string, password: string) => void;
   busy: boolean;
   error: string | null;
+  /** Creating an account: lets password managers offer a generated password. */
+  newPassword?: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -188,7 +191,7 @@ export function GooeyAuthForm({
         <input
           ref={passwordRef}
           type="password"
-          autoComplete="current-password"
+          autoComplete={newPassword ? "new-password" : "current-password"}
           placeholder="Password"
           value={password}
           disabled={busy}
