@@ -1,8 +1,6 @@
 # Clause
 
-**Know what you're signing.** Clause reads a Massachusetts residential lease, flags clauses that break tenant law, pins each one to the exact sentence in the PDF, explains why using the statute's own words, and estimates what the tenant could recover. It can also draft a demand letter. Names, addresses and contact details are stripped on the server before any text reaches the AI model.
-
-**Live demo: [clauselegal.vercel.app](https://clauselegal.vercel.app/).** Click **Try a sample lease** for an instant walkthrough with no sign-up, or upload your own lease as a guest.
+Know what you're signing. Clause reads a Massachusetts residential lease, flags clauses that break tenant law, pins each one to the exact sentence in the PDF, explains why using the statute's own words, and estimates what the tenant could recover. It can also draft a demand letter. Names, addresses and contact details are stripped on the server before any text reaches the AI model.
 
 ![Split-screen results: the lease PDF with severity-colored highlights on the left, clause cards with legal reasoning on the right](docs/images/results.png)
 
@@ -45,10 +43,6 @@ Correctness claims are backed by tests that run in CI on every push:
 | **Damages** | Statutory formulas, once-per-statute de-duplication, legacy rows | unit tests |
 | **Security** | IDOR (another user's case → 404), login lockout, HttpOnly cookie sessions, upload validation, sanitizer allowlist, SSRF-blocked PDF rendering | API tests |
 
-```bash
-cd backend && python -m eval.runner          # PII recall report with any leaks listed
-RUN_LIVE_EVAL=1 python -m pytest tests/test_eval_analysis.py   # live model eval (needs a key)
-```
 
 ## Design decision: local vectors by default, Snowflake behind a switch
 
