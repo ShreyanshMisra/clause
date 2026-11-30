@@ -53,3 +53,9 @@ def test_embed_model_name_strips_legacy_prefix(monkeypatch):
     from app.gemini_client import embed_model_name
     monkeypatch.setenv("GEMINI_EMBED_MODEL", "models/gemini-embedding-001")
     assert embed_model_name() == "gemini-embedding-001"
+
+
+def test_sdk_client_targets_v1beta_for_preview_models():
+    """The SDK defaults to v1, which 404s on preview models like gemini-3.1-pro-preview."""
+    from app.gemini_client import _sdk_client
+    assert _sdk_client(api_key="test")._api_client._http_options.api_version == "v1beta"

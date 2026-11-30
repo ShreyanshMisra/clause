@@ -27,11 +27,15 @@ def embed_model_name() -> str:
     return name.removeprefix("models/")
 
 
-def _sdk_client():
+def _sdk_client(api_key: Optional[str] = None):
     from google import genai
     from google.genai import types
-    return genai.Client(api_key=os.environ["GEMINI_API_KEY"],
-                        http_options=types.HttpOptions(timeout=_TIMEOUT * 1000))
+    # The SDK defaults to API v1, where preview models (e.g. gemini-3.1-pro-preview)
+    # and JSON-schema output aren't served; v1beta carries both.
+    return genai.Client(api_key=api_key or os.environ["GEMINI_API_KEY"],
+                        http_options=types.HttpOptions(
+                            timeout=_TIMEOUT * 1000,
+                            api_version=os.environ.get("GEMINI_API_VERSION", "v1beta")))
 
 
 class GeminiClient:
