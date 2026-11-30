@@ -63,3 +63,46 @@ def compute_damages(statute_id: str, inputs: dict) -> Damages:
         return Damages(None, "")
     result = rule(inputs)
     return result if result is not None else Damages(None, "")
+
+
+def is_fixed_remedy(statute_id: str) -> bool:
+    """True when `statute_id` has a code-computed (fixed) statutory remedy."""
+    return (statute_id or "").strip() in _RULES
+
+
+def damages_rows(findings: list[dict]) -> list[tuple[str, str, float]]:
+    """Rows for the damages table: (issue, citation, amount).
+
+    A fixed statutory remedy (e.g. treble the deposit under c.186 §15B) is awarded
+    once per statute, not once per offending clause — two §15B findings in the same
+    lease must not double-count 3x the deposit. So findings that share a fixed-remedy
+    statute collapse into one row carrying the largest amount; every other finding
+    (model-estimated, non-stackable rules don't apply) keeps its own row.
+
+    Accepts plain dicts (persisted results) so older rows without `statute_id` still
+    work: those fall back to grouping by citation when a code-computed basis is set."""
+    grouped: dict[str, tuple[list[str], str, float]] = {}
+    rows: list[tuple[str, str, float]] = []
+    for f in findings:
+        amount = f.get("damages_estimate") or 0
+        if amount <= 0:
+            continue
+        category = f.get("category") or "Issue"
+        citation = f.get("statute_citation") or ""
+        sid = (f.get("statute_id") or "").strip()
+        key = sid if is_fixed_remedy(sid) else (
+            f"cite:{citation}" if not sid and f.get("damages_basis") and citation else "")
+        if not key:
+            rows.append((category, citation, float(amount)))
+            continue
+        cats, cite, best = grouped.get(key, ([], citation, 0.0))
+        if category not in cats:
+            cats.append(category)
+        grouped[key] = (cats, cite, max(best, float(amount)))
+    for cats, cite, amount in grouped.values():
+        rows.append((" / ".join(cats), cite, amount))
+    return rows
+
+
+def total_damages(findings: list[dict]) -> float:
+    return sum(amount for _, _, amount in damages_rows(findings))

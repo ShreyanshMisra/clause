@@ -1,524 +1,188 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { ChurningLoader } from "@/components/ChurningLoader";
 
-/* ─── Keyframes injected once into <head> ────────────────────────────────── */
-const KEYFRAMES = `
-@keyframes orbitSpin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-@keyframes orbitSpinReverse {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(-360deg); }
-}
-@keyframes scanPulse {
-  0%, 100% { opacity: 0.6; transform: scale(1); }
-  50%       { opacity: 1;   transform: scale(1.08); }
-}
-@keyframes sheenSlide {
-  0%   { transform: translateX(-120%); }
-  100% { transform: translateX(220%); }
-}
-@keyframes msgFadeUp {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes subMsgFade {
-  0%   { opacity: 0; transform: translateY(4px); }
-  15%  { opacity: 1; transform: translateY(0); }
-  85%  { opacity: 1; transform: translateY(0); }
-  100% { opacity: 0; transform: translateY(-4px); }
-}
-@keyframes dotPulse {
-  0%, 100% { transform: scale(1);   opacity: 1; }
-  50%       { transform: scale(1.5); opacity: 0.4; }
-}
-@keyframes cardEnter {
-  from { opacity: 0; transform: translateY(24px) scale(0.98); }
-  to   { opacity: 1; transform: translateY(0)    scale(1); }
-}
-@keyframes pillEnter {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes failShake {
-  0%, 100% { transform: translateX(0); }
-  20%       { transform: translateX(-6px); }
-  40%       { transform: translateX(6px); }
-  60%       { transform: translateX(-4px); }
-  80%       { transform: translateX(4px); }
-}
-@keyframes orbitDot {
-  0%   { transform: rotate(0deg)   translateX(38px) rotate(0deg); }
-  100% { transform: rotate(360deg) translateX(38px) rotate(-360deg); }
-}
-@keyframes orbitDotReverse {
-  0%   { transform: rotate(0deg)    translateX(48px) rotate(0deg); }
-  100% { transform: rotate(-360deg) translateX(48px) rotate(360deg); }
-}
-`;
-
-/* ─── Rotating reassurance sub-messages ─────────────────────────────────── */
 const SUB_MESSAGES = [
   "Reading every paragraph carefully…",
-  "Matching clauses against tenant-protection law…",
+  "Matching clauses against Massachusetts tenant law…",
   "Identifying unusual or one-sided language…",
   "Estimating potential recovery amounts…",
-  "Checking for illegal fee structures…",
+  "Checking security-deposit and fee terms…",
   "Reviewing notice and termination provisions…",
   "Almost there — compiling your report…",
 ];
 
-/* ─── Progress bar with traveling sheen ─────────────────────────────────── */
 function ProgressBar({ progress, failed }: { progress: number; failed: boolean }) {
   return (
-    <div
-      style={{
-        position: "relative",
-        width: "100%",
-        height: "6px",
-        borderRadius: "100px",
-        background: "rgba(107,107,99,0.10)",
-        overflow: "hidden",
-      }}
-    >
-      {/* Fill */}
+    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[rgba(107,107,99,0.10)]">
       <div
+        className="absolute inset-y-0 left-0 overflow-hidden rounded-full transition-[width] duration-700 ease-out"
         style={{
-          position: "absolute",
-          inset: 0,
           width: `${progress}%`,
-          borderRadius: "inherit",
-          background: failed
-            ? "var(--sev-illegal)"
-            : "linear-gradient(90deg, var(--accent-deep), var(--accent) 60%, #E8A47A)",
-          transition: "width 0.8s cubic-bezier(.16,1,.3,1)",
-          boxShadow: failed
-            ? "0 0 10px rgba(229,72,77,0.35)"
-            : "0 0 12px rgba(217,119,87,0.45)",
+          background: failed ? "var(--sev-illegal)" : "linear-gradient(90deg, var(--accent-deep), var(--accent) 60%, #E8A47A)",
+          boxShadow: failed ? "0 0 10px rgba(229,72,77,0.35)" : "0 0 12px rgba(217,119,87,0.45)",
         }}
       >
-        {/* Traveling sheen — only when not failed */}
         {!failed && (
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              width: "40%",
-              background:
-                "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.55) 50%, transparent 100%)",
-              animation: "sheenSlide 1.8s ease-in-out infinite",
-              borderRadius: "inherit",
-            }}
-          />
+          <div aria-hidden className="absolute inset-y-0 w-2/5 rounded-full"
+            style={{ background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent)", animation: "sheenSlide 1.8s ease-in-out infinite" }} />
         )}
       </div>
     </div>
   );
 }
 
-/* ─── Rotating sub-message ───────────────────────────────────────────────── */
 function SubMessage() {
   const [idx, setIdx] = useState(0);
-  const [visible, setVisible] = useState(true);
-
   useEffect(() => {
-    const interval = setInterval(() => {
-      setVisible(false);
-      setTimeout(() => {
-        setIdx((i) => (i + 1) % SUB_MESSAGES.length);
-        setVisible(true);
-      }, 400);
-    }, 5000);
-    return () => clearInterval(interval);
+    const t = setInterval(() => setIdx((i) => (i + 1) % SUB_MESSAGES.length), 5000);
+    return () => clearInterval(t);
   }, []);
-
   return (
-    <p
-      key={idx}
-      style={{
-        fontSize: "13px",
-        color: "var(--ink-subtle)",
-        letterSpacing: "0.005em",
-        lineHeight: 1.5,
-        minHeight: "20px",
-        opacity: visible ? 1 : 0,
-        transform: visible ? "translateY(0)" : "translateY(4px)",
-        transition: "opacity 0.4s ease, transform 0.4s ease",
-      }}
-    >
+    <p key={idx} className="min-h-5 text-[13px] leading-normal text-[var(--ink-subtle)]" style={{ animation: "fadeSlideUp .4s ease both" }}>
       {SUB_MESSAGES[idx]}
     </p>
   );
 }
 
-/* ─── PII protection note ────────────────────────────────────────────────── */
-function PiiNote({ piiCount }: { piiCount: number | null }) {
-  const hasCount = piiCount !== null && piiCount > 0;
+function PiiNote({ count }: { count: number | null }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "8px",
-        padding: "10px 16px",
-        borderRadius: "100px",
-        background: "rgba(63,163,114,0.07)",
-        border: "1px solid rgba(63,163,114,0.16)",
-        animation: "pillEnter 0.55s cubic-bezier(.16,1,.3,1) 0.5s both",
-      }}
-    >
-      {/* Animated status dot */}
-      <span
-        aria-hidden
-        style={{ position: "relative", display: "inline-flex", width: "10px", height: "10px", flexShrink: 0 }}
-      >
-        <span
-          style={{
-            position: "absolute",
-            inset: 0,
-            borderRadius: "50%",
-            background: "var(--sev-favorable)",
-            animation: "dotPulse 2.4s ease-in-out infinite",
-          }}
-        />
-        <span
-          style={{
-            position: "relative",
-            margin: "auto",
-            width: "5px",
-            height: "5px",
-            borderRadius: "50%",
-            background: "var(--sev-favorable)",
-          }}
-        />
+    <div className="flex items-center gap-2 rounded-full border border-[rgba(63,163,114,0.16)] bg-[rgba(63,163,114,0.07)] px-4 py-2.5"
+      style={{ animation: "fadeSlideUp .55s cubic-bezier(.16,1,.3,1) .5s both" }}>
+      <span aria-hidden className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center">
+        <span className="absolute inset-0 rounded-full bg-[var(--sev-favorable)]" style={{ animation: "statusPulse 2.4s ease-in-out infinite" }} />
+        <span className="relative h-1.5 w-1.5 rounded-full bg-[var(--sev-favorable)]" />
       </span>
-      <span style={{ fontSize: "12px", color: "#3FA372", letterSpacing: "0.01em" }}>
-        {hasCount
-          ? `${piiCount} piece${piiCount === 1 ? "" : "s"} of personal information protected`
-          : "Personal information is protected — never stored"}
+      <span className="text-xs text-[var(--sev-favorable)]">
+        {count
+          ? `${count} piece${count === 1 ? "" : "s"} of personal information removed before the AI sees the text`
+          : "Personal details are removed on the server before the AI sees the text"}
       </span>
     </div>
   );
 }
 
-/* ─── Inner Processing component (uses useSearchParams) ──────────────────── */
+const noopSubscribe = () => () => {};
+
+function readPiiCount(fileId: string): number | null {
+  try {
+    const raw = sessionStorage.getItem(`pii:${fileId}`);
+    const total = raw ? Object.values(JSON.parse(raw) as Record<string, number>).reduce((s, n) => s + n, 0) : 0;
+    return total || null;
+  } catch {
+    return null;
+  }
+}
+
 function Processing() {
   const params = useSearchParams();
   const router = useRouter();
-  const fileId = params.get("file_id")!;
+  const fileId = params.get("file_id") ?? "";
 
   const [progress, setProgress] = useState(10);
   const [message, setMessage] = useState("Starting analysis…");
   const [failed, setFailed] = useState(false);
-  const [piiCount, setPiiCount] = useState<number | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  // Count stashed by the upload step (client-only; null during SSR).
+  const piiCount = useSyncExternalStore(noopSubscribe, () => readPiiCount(fileId), () => null);
 
-  /* Re-trigger analysis after a failure without leaving the page. */
   const retry = async () => {
     setFailed(false);
     setProgress(10);
     setMessage("Restarting analysis…");
     try {
       await api.analyze(fileId);
-    } catch {
-      /* the poll loop will surface a failure if this didn't take */
+      setRetryNonce((n) => n + 1);
+    } catch (e) {
+      setFailed(true);
+      setMessage((e as Error).message);
     }
-    setRetryNonce((n) => n + 1);
   };
 
-  /* Read PII count from sessionStorage once */
   useEffect(() => {
-    const readPii = () => {
-      try {
-        const raw = sessionStorage.getItem("pii");
-        if (raw) {
-          const obj: Record<string, number> = JSON.parse(raw);
-          const total = Object.values(obj).reduce((s, n) => s + n, 0);
-          if (total > 0) setPiiCount(total);
-        }
-      } catch {
-        /* ignore */
-      }
-    };
-    readPii();
-  }, []);
-
-  /* Inject keyframes once */
-  const kfInjected = useRef(false);
-  useEffect(() => {
-    if (kfInjected.current) return;
-    kfInjected.current = true;
-    const id = "clause-processing-kf";
-    if (!document.getElementById(id)) {
-      const s = document.createElement("style");
-      s.id = id;
-      s.textContent = KEYFRAMES;
-      document.head.appendChild(s);
-    }
-  }, []);
-
-  /* Polling loop */
-  useEffect(() => {
+    if (!fileId) return;
     let active = true;
+    let misses = 0;
     const tick = async () => {
       try {
         const s = await api.status(fileId);
         if (!active) return;
+        misses = 0;
         setProgress(s.progress);
         setMessage(s.message);
-        if (s.status === "completed") {
-          router.push(`/results/${fileId}`);
-          return;
-        }
+        if (s.status === "completed") return router.push(`/results/${fileId}`);
         if (s.status === "failed") {
           setFailed(true);
           setMessage("Analysis failed. Please try again.");
           return;
         }
       } catch {
-        /* tolerate cold-start blips — continue polling */
+        // Tolerate cold-start blips, but don't poll a dead job forever.
+        if (++misses > 30 && active) {
+          setFailed(true);
+          setMessage("Lost contact with the server. Try again in a moment.");
+          return;
+        }
       }
       if (active) setTimeout(tick, 1000);
     };
-    tick();
-    return () => {
-      active = false;
-    };
+    void tick();
+    return () => { active = false; };
   }, [fileId, router, retryNonce]);
 
+  const steps = [
+    { label: "Upload", done: true },
+    { label: "Analysis", done: progress >= 90 },
+    { label: "Report", done: false },
+  ];
+
   return (
-    <main
-      className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center px-6"
-      style={{ gap: "20px" }}
-    >
-      {/* ── Glass card ─────────────────────────────────────────────────── */}
-      <div
-        style={{
-          width: "100%",
-          borderRadius: "28px",
-          padding: "48px 44px 44px",
-          position: "relative",
-          overflow: "hidden",
-          /* Layered glass */
-          background: "rgba(250,249,245,0.74)",
-          backdropFilter: "blur(24px) saturate(1.5)",
-          WebkitBackdropFilter: "blur(24px) saturate(1.5)",
-          /* Border */
-          border: "1.5px solid rgba(255,255,255,0.55)",
-          outline: "1px solid rgba(107,107,99,0.14)",
-          outlineOffset: "-2px",
-          /* Shadow */
-          boxShadow: [
-            "0 4px 6px rgba(20,20,19,0.04)",
-            "0 10px 40px rgba(20,20,19,0.09)",
-            "0 32px 72px rgba(20,20,19,0.06)",
-            "0 1px 0 rgba(255,255,255,0.9) inset",
-          ].join(", "),
-          animation: "cardEnter 0.65s cubic-bezier(.16,1,.3,1) both",
-        }}
-      >
-        {/* Top-edge sheen */}
-        <div
-          aria-hidden
-          style={{
-            position: "absolute",
-            top: 0,
-            left: "10%",
-            right: "10%",
-            height: "1px",
-            background:
-              "linear-gradient(90deg, transparent, rgba(255,255,255,0.85) 50%, transparent)",
-            pointerEvents: "none",
-          }}
-        />
-
-        {/* Subtle inner glow — bottom right */}
-        <div
-          aria-hidden
-          style={{
-            position: "absolute",
-            bottom: "-30px",
-            right: "-30px",
-            width: "180px",
-            height: "180px",
-            borderRadius: "50%",
-            background:
-              "radial-gradient(circle, rgba(217,119,87,0.09) 0%, transparent 70%)",
-            pointerEvents: "none",
-          }}
-        />
-
-        {/* ── Content ─────────────────────────────────────────────────── */}
+    <main className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center gap-5 px-6">
+      <div className="glass-card w-full px-11 pb-11 pt-12" style={{ animation: "cardIn .65s cubic-bezier(.16,1,.3,1) both" }}>
         <div className="flex flex-col items-center gap-8">
-
-          {/* Churning pixel-grid loader */}
           <ChurningLoader failed={failed} />
 
-          {/* Text block */}
           <div className="flex w-full flex-col items-center gap-2 text-center">
-            {/* Wordmark label */}
-            <p
-              style={{
-                fontSize: "10px",
-                fontWeight: 700,
-                letterSpacing: "0.16em",
-                textTransform: "uppercase",
-                color: "var(--accent)",
-                opacity: 0.7,
-                marginBottom: "2px",
-              }}
-            >
-              Clause
-            </p>
-
-            {/* Primary backend message */}
-            <p
-              key={message}
-              style={{
-                fontSize: "17px",
-                fontWeight: 600,
-                letterSpacing: "-0.025em",
-                color: failed ? "var(--sev-illegal)" : "var(--ink)",
-                lineHeight: 1.35,
-                animation: "msgFadeUp 0.35s ease both",
-              }}
-            >
+            <p className="mb-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent)] opacity-70">Clause</p>
+            <p key={message} aria-live="polite"
+              className={`text-[17px] font-semibold leading-snug tracking-[-0.025em] ${failed ? "text-[var(--sev-illegal)]" : "text-[var(--ink)]"}`}
+              style={{ animation: "fadeSlideUp .35s ease both" }}>
               {message}
             </p>
-
-            {/* Rotating secondary message — only while running */}
             {!failed && <SubMessage />}
           </div>
 
-          {/* Progress bar + percentage */}
           <div className="flex w-full flex-col gap-2">
             <ProgressBar progress={progress} failed={failed} />
             <div className="flex items-center justify-between">
-              <span
-                style={{ fontSize: "11px", color: "var(--ink-subtle)", letterSpacing: "0.02em" }}
-              >
+              <span className="text-[11px] tracking-[0.02em] text-[var(--ink-subtle)]">
                 {failed ? "Error" : progress < 100 ? "Analysing" : "Complete"}
               </span>
-              <span
-                style={{
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  color: failed ? "var(--sev-illegal)" : "var(--accent-deep)",
-                  letterSpacing: "-0.01em",
-                  fontVariantNumeric: "tabular-nums",
-                }}
-              >
+              <span className={`text-xs font-semibold tabular-nums ${failed ? "text-[var(--sev-illegal)]" : "text-[var(--accent-deep)]"}`}>
                 {progress}%
               </span>
             </div>
           </div>
 
-          {/* Retry / start over — only on failure so the user is never stranded */}
           {failed && (
-            <div style={{ display: "flex", gap: "12px" }}>
-              <button
-                type="button"
-                onClick={retry}
-                style={{
-                  borderRadius: "100px",
-                  background: "var(--accent)",
-                  color: "#fff",
-                  border: "none",
-                  cursor: "pointer",
-                  padding: "10px 24px",
-                  fontSize: "14px",
-                  fontWeight: 600,
-                  boxShadow: "0 2px 10px rgba(217,119,87,0.28)",
-                  transition: "background 0.15s ease",
-                }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--accent-deep)"; }}
-                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--accent)"; }}
-              >
-                Try again
-              </button>
-              <button
-                type="button"
-                onClick={() => router.push("/")}
-                style={{
-                  borderRadius: "100px",
-                  background: "transparent",
-                  color: "var(--ink-muted)",
-                  border: "1px solid rgba(107,107,99,0.28)",
-                  cursor: "pointer",
-                  padding: "10px 24px",
-                  fontSize: "14px",
-                  fontWeight: 600,
-                }}
-              >
-                Start over
-              </button>
+            <div className="flex gap-3">
+              <button type="button" onClick={retry} className="btn-primary px-6 py-2.5">Try again</button>
+              <button type="button" onClick={() => router.push("/analyze")} className="btn-ghost px-6 py-2.5">Upload another</button>
             </div>
           )}
 
-          {/* Divider */}
-          <div
-            aria-hidden
-            style={{
-              width: "100%",
-              height: "1px",
-              background: "rgba(107,107,99,0.10)",
-            }}
-          />
+          <div aria-hidden className="h-px w-full bg-[rgba(107,107,99,0.10)]" />
 
-          {/* Step indicators */}
           <div className="flex w-full items-center justify-center gap-6">
-            {[
-              { label: "Upload", done: true },
-              { label: "Analysis", done: progress >= 90 },
-              { label: "Report", done: false },
-            ].map((step, i) => (
+            {steps.map((step, i) => (
               <div key={step.label} className="flex items-center gap-2">
-                {i > 0 && (
-                  <div
-                    aria-hidden
-                    style={{
-                      width: "20px",
-                      height: "1px",
-                      background: step.done
-                        ? "var(--accent)"
-                        : "rgba(107,107,99,0.18)",
-                      transition: "background 0.6s ease",
-                    }}
-                  />
-                )}
+                {i > 0 && <div aria-hidden className={`h-px w-5 transition-colors duration-500 ${step.done ? "bg-[var(--accent)]" : "bg-[rgba(107,107,99,0.18)]"}`} />}
                 <div className="flex flex-col items-center gap-1">
-                  <div
-                    style={{
-                      width: "8px",
-                      height: "8px",
-                      borderRadius: "50%",
-                      background: step.done
-                        ? "var(--accent)"
-                        : "rgba(107,107,99,0.20)",
-                      boxShadow: step.done
-                        ? "0 0 8px rgba(217,119,87,0.45)"
-                        : "none",
-                      transition: "background 0.6s ease, box-shadow 0.6s ease",
-                    }}
-                  />
-                  <span
-                    style={{
-                      fontSize: "9px",
-                      fontWeight: 600,
-                      letterSpacing: "0.08em",
-                      textTransform: "uppercase",
-                      color: step.done ? "var(--accent-deep)" : "var(--ink-subtle)",
-                      opacity: step.done ? 1 : 0.55,
-                      transition: "color 0.6s ease, opacity 0.6s ease",
-                    }}
-                  >
+                  <div className={`h-2 w-2 rounded-full transition-all duration-500 ${step.done ? "bg-[var(--accent)] shadow-[0_0_8px_rgba(217,119,87,0.45)]" : "bg-[rgba(107,107,99,0.2)]"}`} />
+                  <span className={`text-[9px] font-semibold uppercase tracking-[0.08em] transition-all duration-500 ${step.done ? "text-[var(--accent-deep)]" : "text-[var(--ink-subtle)] opacity-55"}`}>
                     {step.label}
                   </span>
                 </div>
@@ -528,30 +192,14 @@ function Processing() {
         </div>
       </div>
 
-      {/* ── PII note pill — below card ──────────────────────────────────── */}
-      <PiiNote piiCount={piiCount} />
+      <PiiNote count={piiCount} />
     </main>
   );
 }
 
-/* ─── Page export with required Suspense boundary ────────────────────────── */
 export default function Page() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center">
-          <p
-            style={{
-              fontSize: "14px",
-              color: "var(--ink-subtle)",
-              letterSpacing: "0.01em",
-            }}
-          >
-            Loading…
-          </p>
-        </main>
-      }
-    >
+    <Suspense fallback={<main className="flex min-h-screen items-center justify-center"><p className="text-sm text-[var(--ink-subtle)]">Loading…</p></main>}>
       <Processing />
     </Suspense>
   );

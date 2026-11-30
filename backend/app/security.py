@@ -57,7 +57,8 @@ def _sign(body: str) -> str:
 
 def sign_token(email: str, ttl: int = _TOKEN_TTL) -> str:
     payload = {"e": email, "x": time.time() + ttl}
-    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    # Unpadded so the token is a plain cookie value (an "=" would force quoting).
+    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
     return f"{body}.{_sign(body)}"
 
 
@@ -71,7 +72,42 @@ def email_from_token(header: str | None) -> str | None:
         body, sig = token.split(".", 1)
         if not hmac.compare_digest(sig, _sign(body)):
             return None
-        data = json.loads(base64.urlsafe_b64decode(body))
+        data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         return data["e"] if data["x"] > time.time() else None
     except Exception:
         return None
+
+
+# ── Session cookie ─────────────────────────────────────────────────────────
+# The token travels in an HttpOnly cookie, so page scripts (and any injected XSS)
+# can't read it, yet it survives reloads and is shared across tabs. The frontend
+# proxies /api/* to this backend through its own origin, so the cookie is
+# first-party and SameSite=Lax is enough. A Bearer header is still accepted for
+# API clients and tests.
+COOKIE_NAME = "clause_session"
+
+
+def _cookie_secure() -> bool:
+    raw = os.environ.get("COOKIE_SECURE")
+    if raw is not None:
+        return raw.lower() in ("1", "true", "yes", "on")
+    return os.environ.get("ENV", "").lower() == "production"
+
+
+def set_session_cookie(response, email: str) -> None:
+    response.set_cookie(
+        COOKIE_NAME, sign_token(email), max_age=_TOKEN_TTL, httponly=True,
+        secure=_cookie_secure(), samesite=os.environ.get("COOKIE_SAMESITE", "lax").lower(),
+        path="/",
+    )
+
+
+def clear_session_cookie(response) -> None:
+    response.delete_cookie(COOKIE_NAME, path="/", httponly=True, secure=_cookie_secure(),
+                           samesite=os.environ.get("COOKIE_SAMESITE", "lax").lower())
+
+
+def email_from_request(request) -> str | None:
+    """Email for the request's session: Authorization header first, then cookie."""
+    return (email_from_token(request.headers.get("authorization"))
+            or email_from_token(request.cookies.get(COOKIE_NAME)))

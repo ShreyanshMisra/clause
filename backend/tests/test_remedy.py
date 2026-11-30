@@ -34,3 +34,31 @@ def test_money_parses_currency_strings():
     assert money("") is None
     assert money(None) is None
     assert money("no digits") is None
+
+
+def test_fixed_statutory_remedy_counted_once_per_statute():
+    """Two c.186 §15B findings must not double-count treble the deposit."""
+    from app.remedy import damages_rows, total_damages
+    findings = [
+        {"category": "Deposit forfeiture", "statute_id": "186-15B",
+         "statute_citation": "M.G.L. c.186 § 15B", "damages_estimate": 4500.0},
+        {"category": "Deposit not escrowed", "statute_id": "186-15B",
+         "statute_citation": "M.G.L. c.186 § 15B", "damages_estimate": 4500.0},
+        {"category": "Unfair fee", "statute_id": "93A-2",
+         "statute_citation": "M.G.L. c.93A § 2", "damages_estimate": 200.0},
+        {"category": "Retaliation", "statute_id": "186-18",
+         "statute_citation": "M.G.L. c.186 § 18", "damages_estimate": 6000.0},
+        {"category": "No remedy", "statute_id": "186-15B", "damages_estimate": None},
+    ]
+    rows = damages_rows(findings)
+    assert total_damages(findings) == 4500 + 200 + 6000
+    deposit = [r for r in rows if "15B" in r[1]]
+    assert len(deposit) == 1
+    assert deposit[0][0] == "Deposit forfeiture / Deposit not escrowed"
+
+
+def test_legacy_findings_without_statute_id_group_by_citation():
+    from app.remedy import total_damages
+    legacy = [{"category": "A", "statute_citation": "M.G.L. c.186 § 15B",
+               "damages_estimate": 4500.0, "damages_basis": "Treble the deposit"}] * 2
+    assert total_damages(legacy) == 4500

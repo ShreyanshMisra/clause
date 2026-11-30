@@ -8,6 +8,7 @@ from tests.test_api import FakeClient
 
 FIX = Path(__file__).parent / "fixtures" / "sample-lease.pdf"
 PW = "hunter2pass"
+COOKIE = "clause_session"
 
 
 def setup_module(module):
@@ -21,42 +22,74 @@ def setup_module(module):
 
 
 def _auth(client, email, password=PW):
-    """Register-or-login and return an Authorization header."""
-    token = client.post("/login", json={"email": email, "password": password}).json()["token"]
+    """Register (or log in) and return an Authorization header carrying the session
+    token. The cookie jar is cleared so each request's identity is explicit."""
+    r = client.post("/register", json={"email": email, "password": password})
+    if r.status_code == 409:
+        r = client.post("/login", json={"email": email, "password": password})
+    token = r.cookies.get(COOKIE)
+    client.cookies.clear()
+    assert token
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_login_rejects_bad_email():
+def test_register_rejects_bad_email_and_short_password():
     with TestClient(app) as client:
-        r = client.post("/login", json={"email": "nope", "password": PW})
-        assert r.status_code == 400
+        assert client.post("/register", json={"email": "nope", "password": PW}).status_code == 400
+        assert client.post("/register", json={"email": "a@example.com",
+                                              "password": "short"}).status_code == 400
 
 
-def test_login_rejects_short_password():
+def test_register_sets_httponly_session_cookie():
     with TestClient(app) as client:
-        r = client.post("/login", json={"email": "a@example.com", "password": "short"})
-        assert r.status_code == 400
-
-
-def test_login_registers_then_returns_token():
-    with TestClient(app) as client:
-        r = client.post("/login", json={"email": "  User@Example.COM ", "password": PW})
+        r = client.post("/register", json={"email": "  User@Example.COM ", "password": PW})
         assert r.status_code == 200
-        body = r.json()
-        assert body["email"] == "user@example.com" and body["token"]
+        assert r.json() == {"email": "user@example.com"}  # token never in the body
+        set_cookie = r.headers["set-cookie"]
+        assert COOKIE in set_cookie and "HttpOnly" in set_cookie
+        assert "samesite=lax" in set_cookie.lower()
+        # The cookie alone authenticates (survives a page reload).
+        assert client.get("/me").json() == {"email": "user@example.com"}
+        assert client.get("/cases").status_code == 200
+
+
+def test_register_rejects_existing_email():
+    with TestClient(app) as client:
+        client.post("/register", json={"email": "dupe@example.com", "password": PW})
+        r = client.post("/register", json={"email": "dupe@example.com", "password": PW})
+        assert r.status_code == 409
+
+
+def test_login_unknown_email_does_not_create_account():
+    with TestClient(app) as client:
+        r = client.post("/login", json={"email": "typo@example.com", "password": PW})
+        assert r.status_code == 401
+        assert client.post("/login", json={"email": "typo@example.com",
+                                           "password": PW}).status_code == 401
 
 
 def test_login_wrong_password_rejected():
     with TestClient(app) as client:
-        client.post("/login", json={"email": "pw@example.com", "password": PW})  # register
+        client.post("/register", json={"email": "pw@example.com", "password": PW})
+        client.cookies.clear()
         r = client.post("/login", json={"email": "pw@example.com", "password": "wrongpass1"})
         assert r.status_code == 401
+        ok = client.post("/login", json={"email": "pw@example.com", "password": PW})
+        assert ok.status_code == 200 and ok.cookies.get(COOKIE)
+
+
+def test_logout_clears_session():
+    with TestClient(app) as client:
+        client.post("/register", json={"email": "bye@example.com", "password": PW})
+        assert client.get("/me").json()["email"] == "bye@example.com"
+        client.post("/logout")
+        assert client.get("/me").json()["email"] is None
 
 
 def test_login_locks_out_after_repeated_bad_passwords():
     with TestClient(app) as client:
         email = "lockme@example.com"
-        client.post("/login", json={"email": email, "password": PW})  # register
+        client.post("/register", json={"email": email, "password": PW})
         # Five wrong passwords are rejected as 401; the sixth is throttled.
         for _ in range(5):
             r = client.post("/login", json={"email": email, "password": "wrongpass1"})
@@ -122,8 +155,8 @@ def test_owned_case_endpoints_reject_other_users():
             # Expensive, owner-scoped mutations are equally off-limits (IDOR guard).
             assert client.post("/analyze", headers=hdr,
                                json={"file_id": fid}).status_code == 404
-            assert client.post("/extract-metadata", headers=hdr,
-                               json={"file_id": fid}).status_code == 404
+            assert client.delete(f"/cases/{fid}", headers=hdr).status_code == 404
+            assert client.get(f"/report/{fid}", headers=hdr).status_code == 404
 
 
 def test_guest_case_remains_public():
@@ -134,3 +167,28 @@ def test_guest_case_remains_public():
             fid = client.post("/upload",
                               files={"file": ("l.pdf", f, "application/pdf")}).json()["file_id"]
         assert client.get(f"/pdf/{fid}").status_code == 200
+
+
+def test_owner_can_delete_case_and_pdf():
+    import os
+    with TestClient(app) as client:
+        hdr = _auth(client, "deleter@example.com")
+        with open(FIX, "rb") as f:
+            fid = client.post("/upload", headers=hdr,
+                              files={"file": ("l.pdf", f, "application/pdf")}).json()["file_id"]
+        client.post("/analyze", headers=hdr, json={"file_id": fid})
+        assert os.path.exists(state.pdf_path(fid))
+        assert client.delete(f"/cases/{fid}", headers=hdr).status_code == 200
+        assert not os.path.exists(state.pdf_path(fid))
+        assert client.get(f"/document/{fid}", headers=hdr).status_code == 404
+        assert fid not in [c["id"] for c in client.get("/cases", headers=hdr).json()["cases"]]
+
+
+def test_rate_limit_uses_forwarded_client_ip():
+    from app.main import _client_ip
+    class Req:
+        def __init__(self, headers, host="10.0.0.1"):
+            self.headers = headers
+            self.client = type("C", (), {"host": host})()
+    assert _client_ip(Req({"x-forwarded-for": "203.0.113.9, 10.0.0.1"})) == "203.0.113.9"
+    assert _client_ip(Req({})) == "10.0.0.1"

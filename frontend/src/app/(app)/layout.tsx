@@ -1,31 +1,8 @@
-"use client";
-
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { getUser } from "@/lib/auth";
 import { AppNav } from "@/components/AppNav";
 
+// Shared shell for the app pages. Upload works as a guest, so there is no blanket
+// auth guard here; pages that need an account (the dashboard) check for themselves.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
-  const [ready, setReady] = useState(false);
-
-  // Client-side guard: no account → send to the gooey login.
-  useEffect(() => {
-    const guard = () => {
-      if (getUser()) setReady(true);
-      else router.replace("/login");
-    };
-    guard();
-  }, [router]);
-
-  if (!ready) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <p className="text-sm" style={{ color: "var(--ink-subtle)" }}>Loading…</p>
-      </main>
-    );
-  }
-
   return (
     <>
       <AppNav />

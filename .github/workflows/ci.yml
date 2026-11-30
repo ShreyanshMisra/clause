@@ -17,9 +17,11 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.13"   # keep in sync with backend/Dockerfile
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
 
       # WeasyPrint (imported via letter_service) needs Pango/cairo at import time.
       # Each apt call is bounded by `timeout` and retried, so a hung/slow apt
@@ -42,7 +44,7 @@ jobs:
           exit 1
 
       - name: Install dependencies
-        run: pip install -r requirements.txt ruff==0.16.3 mypy==2.3.1
+        run: pip install -r requirements-dev.txt
 
       - name: Lint (ruff)
         run: ruff check .
@@ -79,4 +81,4 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          NEXT_PUBLIC_API_URL: http://localhost:8000
+          BACKEND_URL: http://localhost:8000

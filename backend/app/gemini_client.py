@@ -1,69 +1,115 @@
+"""Thin wrapper over the `google-genai` SDK.
+
+Exposes the small surface the app needs — `generate_json`, `generate_text`,
+`embed`, `embed_many` — so the rest of the code (and the tests, via fakes) never
+touch the SDK directly.
+"""
 import json, os, re
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 _FENCE = re.compile(r"```(?:json)?\s*(\{.*\}|\[.*\])\s*```", re.DOTALL)
 
-# Hard per-request timeout so a slow/hanging model can never stall analysis
-# (some model aliases hang indefinitely on the generateContent path).
+# Hard per-request timeout (seconds) so a slow/hanging model can never stall analysis.
 _TIMEOUT = int(os.environ.get("GEMINI_TIMEOUT", "60"))
 # Deterministic sampling by default — consistency matters more than variety for
 # legal analysis, so we pin temperature to 0 unless explicitly overridden.
 _TEMPERATURE = float(os.environ.get("GEMINI_TEMPERATURE", "0"))
 
+DEFAULT_MODEL = "gemini-3.1-pro-preview"
+DEFAULT_FAST_MODEL = "gemini-3.6-flash"
+DEFAULT_EMBED_MODEL = "gemini-embedding-001"
+EMBED_DIM = 768
+
+
+def embed_model_name() -> str:
+    """Configured embedding model, normalized (the legacy SDK wanted a `models/` prefix)."""
+    name = os.environ.get("GEMINI_EMBED_MODEL", DEFAULT_EMBED_MODEL)
+    return name.removeprefix("models/")
+
+
+def _sdk_client(api_key: Optional[str] = None):
+    from google import genai
+    from google.genai import types
+    # The SDK defaults to API v1, where preview models (e.g. gemini-3.1-pro-preview)
+    # and JSON-schema output aren't served; v1beta carries both.
+    return genai.Client(api_key=api_key or os.environ["GEMINI_API_KEY"],
+                        http_options=types.HttpOptions(
+                            timeout=_TIMEOUT * 1000,
+                            api_version=os.environ.get("GEMINI_API_VERSION", "v1beta")))
+
+
 class GeminiClient:
-    def __init__(self, model=None, embed_fn: Optional[Callable[[str], list]] = None) -> None:
-        self._model = model
+    """`generate_fn(prompt, config_dict) -> str` does one generation call;
+    `embed_fn(texts) -> list[list[float]]` embeds a batch. Both are injectable for tests."""
+
+    def __init__(self, generate_fn: Optional[Callable[[str, dict], str]] = None,
+                 embed_fn: Optional[Callable[[list[str]], list[list[float]]]] = None) -> None:
+        self._generate_fn = generate_fn
         self._embed_fn = embed_fn
 
     @classmethod
+    def _build(cls, model: str, with_embedder: bool) -> "GeminiClient":
+        from google.genai import types
+        sdk = _sdk_client()
+
+        def generate_fn(prompt: str, config: dict) -> str:
+            resp = sdk.models.generate_content(
+                model=model, contents=prompt, config=types.GenerateContentConfig(**config))
+            return resp.text or ""
+
+        embed_fn = None
+        if with_embedder:
+            embed_model = embed_model_name()
+
+            def embed_fn(texts: list[str]) -> list[list[float]]:
+                resp = sdk.models.embed_content(
+                    model=embed_model, contents=texts,
+                    config=types.EmbedContentConfig(output_dimensionality=EMBED_DIM))
+                return [list(e.values or []) for e in (resp.embeddings or [])]
+
+        return cls(generate_fn=generate_fn, embed_fn=embed_fn)
+
+    @classmethod
     def from_env(cls) -> "GeminiClient":
-        import google.generativeai as genai
-        genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-        model = genai.GenerativeModel(os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview"))
-        embed_model = os.environ.get("GEMINI_EMBED_MODEL", "models/gemini-embedding-001")
-        def embed_fn(text: str) -> list:
-            r = genai.embed_content(model=embed_model, content=text,
-                                    output_dimensionality=768,
-                                    request_options={"timeout": _TIMEOUT})
-            return r["embedding"]
-        return cls(model=model, embed_fn=embed_fn)
+        """Adjudication model (GEMINI_MODEL) plus the embedder."""
+        return cls._build(os.environ.get("GEMINI_MODEL", DEFAULT_MODEL), with_embedder=True)
 
     @classmethod
     def fast_from_env(cls) -> "GeminiClient":
-        """Build a client on the cheap/fast model (GEMINI_FAST_MODEL) for extraction
-        steps like the PII assist pass. No embedder — generation only."""
-        import google.generativeai as genai
-        genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-        model = genai.GenerativeModel(os.environ.get("GEMINI_FAST_MODEL", "gemini-3.5-flash"))
-        return cls(model=model)
+        """Cheap/fast model (GEMINI_FAST_MODEL) for extraction steps like metadata.
+        Generation only — no embedder."""
+        return cls._build(os.environ.get("GEMINI_FAST_MODEL", DEFAULT_FAST_MODEL),
+                          with_embedder=False)
 
-    def embed(self, text: str) -> list:
+    # ── Embeddings ──────────────────────────────────────────────────────
+    def embed_many(self, texts: list[str]) -> list[list[float]]:
         if self._embed_fn is None:
             raise RuntimeError("GeminiClient has no embedder; build it via from_env()")
-        return self._embed_fn(text)
+        return self._embed_fn(texts)
 
-    def _generate(self, prompt: str, generation_config: Optional[dict] = None) -> str:
-        config = {"temperature": _TEMPERATURE}
-        if generation_config:
-            config.update(generation_config)
-        resp = self._model.generate_content(
-            prompt,
-            generation_config=config,
-            request_options={"timeout": _TIMEOUT},
-        )
-        return resp.text or ""
+    def embed(self, text: str) -> list[float]:
+        return self.embed_many([text])[0]
+
+    # ── Generation ──────────────────────────────────────────────────────
+    def _generate(self, prompt: str, extra: Optional[dict] = None) -> str:
+        if self._generate_fn is None:
+            raise RuntimeError("GeminiClient has no generation model")
+        config: dict[str, Any] = {"temperature": _TEMPERATURE}
+        if extra:
+            config.update(extra)
+        return self._generate_fn(prompt, config)
 
     def generate_json(self, prompt: str, schema: Optional[dict] = None) -> dict:
-        """Generate JSON. When `schema` is given, ask the model for schema-constrained
-        JSON output; always fall back to parsing a fenced/raw JSON block so models or
-        paths that ignore the schema still work."""
+        """Generate JSON. When `schema` (standard JSON Schema) is given, ask for
+        schema-constrained output; always fall back to parsing a fenced/raw JSON
+        block so models or paths that ignore the schema still work."""
         config: Optional[dict] = None
         if schema is not None:
-            config = {"response_mime_type": "application/json", "response_schema": schema}
+            config = {"response_mime_type": "application/json", "response_json_schema": schema}
         try:
             raw = self._generate(prompt, config)
         except Exception:
-            # A model/SDK that rejects the schema config shouldn't break analysis —
+            # A model that rejects the schema config shouldn't break analysis —
             # retry prompt-only and lean on the fenced-JSON parser below.
             if config is None:
                 raise

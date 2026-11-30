@@ -62,11 +62,13 @@ def init(path: Optional[str] = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_cases_user ON cases(user_email);
             """
         )
-        # Migrate older databases that predate password auth.
-        try:
-            _conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
-        except sqlite3.OperationalError:
-            pass  # column already exists
+        # Migrate older databases that predate later columns.
+        for ddl in ("ALTER TABLE users ADD COLUMN password_hash TEXT",
+                    "ALTER TABLE cases ADD COLUMN pii_summary TEXT"):
+            try:
+                _conn.execute(ddl)
+            except sqlite3.OperationalError:
+                pass  # column already exists
         _conn.commit()
 
 
@@ -83,16 +85,6 @@ def upload_path(case_id: str) -> str:
 
 
 # ── Users ────────────────────────────────────────────────────────────────
-def upsert_user(email: str) -> None:
-    with _lock:
-        _db().execute(
-            "INSERT INTO users(email, created_at) VALUES(?, ?) "
-            "ON CONFLICT(email) DO NOTHING",
-            (email, time.time()),
-        )
-        _db().commit()
-
-
 def create_user(email: str, password_hash: str) -> None:
     with _lock:
         _db().execute(
@@ -109,15 +101,36 @@ def get_user(email: str) -> Optional[dict]:
 
 # ── Cases ────────────────────────────────────────────────────────────────
 def create_case(case_id: str, user_email: Optional[str], filename: str,
-                pdf_path: str) -> None:
+                pdf_path: str, pii_summary: Optional[dict] = None) -> None:
     with _lock:
         _db().execute(
             "INSERT OR REPLACE INTO cases"
-            "(id, user_email, filename, created_at, status, pdf_path) "
-            "VALUES(?,?,?,?,?,?)",
-            (case_id, user_email, filename, time.time(), "uploaded", pdf_path),
+            "(id, user_email, filename, created_at, status, pdf_path, pii_summary) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (case_id, user_email, filename, time.time(), "uploaded", pdf_path,
+             json.dumps(pii_summary or {})),
         )
         _db().commit()
+
+
+def get_pii_summary(case_id: str) -> dict:
+    row = _db().execute("SELECT pii_summary FROM cases WHERE id=?", (case_id,)).fetchone()
+    if row and row["pii_summary"]:
+        return json.loads(row["pii_summary"])
+    return {}
+
+
+def delete_case(case_id: str) -> None:
+    """Remove a case row and its uploaded PDF."""
+    case = get_case(case_id)
+    with _lock:
+        _db().execute("DELETE FROM cases WHERE id=?", (case_id,))
+        _db().commit()
+    path = (case or {}).get("pdf_path") or upload_path(case_id)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
 
 
 def save_result(case_id: str, result: dict) -> None:

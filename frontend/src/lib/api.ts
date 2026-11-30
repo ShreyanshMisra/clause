@@ -1,6 +1,7 @@
-import { getToken } from "./auth";
-
-export const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// All requests go to /api/* on this origin (proxied to the backend; see
+// next.config.ts). The session is an HttpOnly cookie the browser attaches
+// automatically — no token is ever visible to JavaScript.
+export const API_BASE = "/api";
 
 export interface UploadResponse {
   file_id: string; filename: string; size: number;
@@ -17,73 +18,90 @@ export interface HighlightPosition {
 }
 export interface Finding {
   id: string; page: number; quoted_text: string; category: string;
-  severity: string; color: string; statute_citation: string | null;
+  severity: string; color: string; statute_citation: string | null; statute_id?: string;
   explanation: string; damages_estimate: number | null; position: HighlightPosition | null;
   legal_reasoning?: string; severity_rationale?: string; recommended_action?: string;
   confidence?: number; statute_quote?: string; damages_basis?: string;
 }
+export interface DocumentMetadata {
+  parties: { landlord: string; tenant: string; property: string };
+  monthlyRent: string; leaseTerm: string; securityDeposit: string;
+}
 export interface AnalysisResult {
   documentId: string;
-  documentMetadata: { parties: { landlord: string; tenant: string; property: string };
-    monthlyRent: string; leaseTerm: string; securityDeposit: string };
-  deidentificationSummary: { redactedEntities: Record<string, number>; encryptionStatus: string };
+  documentMetadata: DocumentMetadata;
+  deidentificationSummary: { redactedEntities: Record<string, number>; totalRedacted?: number; method?: string };
   analysisSummary: { overallRisk: string; issuesFound: number; estimatedRecovery: string;
     topIssues: { title: string; severity: string; amount?: string }[] };
   highlights: Finding[];
 }
-
 export interface CaseSummary {
   id: string; filename: string; created_at: number; status: string;
   overall_risk: string | null; issues_found: number | null;
   estimated_recovery: string | null;
 }
 
-// The signed session token (held in memory, see lib/auth) travels as a Bearer
-// header on every request.
-function authHeaders(): Record<string, string> {
-  const token = getToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+/** An API error carrying the HTTP status and the backend's `detail` message. */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...init,
-    headers: { ...authHeaders(), ...(init?.headers || {}) },
-  });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
-  return res.json();
+async function errorFrom(res: Response): Promise<ApiError> {
+  const body = await res.json().catch(() => ({}));
+  const detail = typeof body?.detail === "string" ? body.detail : null;
+  const fallback = res.status >= 500 || res.status === 0
+    ? "The server had a problem. Please try again in a moment."
+    : `Request failed (HTTP ${res.status})`;
+  return new ApiError(detail || fallback, res.status);
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { credentials: "same-origin", ...init });
+  } catch {
+    throw new ApiError("Can't reach the server. It may be waking up; try again shortly.", 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res;
+}
+
+const json = <T>(path: string, init?: RequestInit) => send(path, init).then((r) => r.json() as Promise<T>);
+const post = (body: unknown): RequestInit => ({
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+
+/** Trigger a browser download for a fetched PDF. */
+export async function saveBlob(res: Response, filename: string): Promise<void> {
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const api = {
-  login: (email: string, password: string) =>
-    req<{ email: string; token: string }>("/login", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) }),
-  listCases: () => req<{ cases: CaseSummary[] }>("/cases").then((r) => r.cases),
+  me: () => json<{ email: string | null }>("/me"),
+  login: (email: string, password: string) => json<{ email: string }>("/login", post({ email, password })),
+  register: (email: string, password: string) => json<{ email: string }>("/register", post({ email, password })),
+  logout: () => send("/logout", { method: "POST" }),
+  listCases: () => json<{ cases: CaseSummary[] }>("/cases").then((r) => r.cases),
+  deleteCase: (file_id: string) => send(`/cases/${file_id}`, { method: "DELETE" }),
   upload: (file: File) => {
-    const fd = new FormData(); fd.append("file", file);
-    return req<UploadResponse>("/upload", { method: "POST", body: fd });
+    const fd = new FormData();
+    fd.append("file", file);
+    return json<UploadResponse>("/upload", { method: "POST", body: fd });
   },
-  analyze: (file_id: string) =>
-    req<{ status: string }>("/analyze", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file_id }) }),
-  extractMetadata: (file_id: string) =>
-    req<{ status: string; metadata: AnalysisResult["documentMetadata"] }>("/extract-metadata", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ file_id }) }),
-  status: (file_id: string) => req<StatusResponse>(`/status/${file_id}`),
-  document: (file_id: string) => req<AnalysisResult>(`/document/${file_id}`),
-  // The PDF is owner-scoped, so it can't be a plain <embed> URL (pdf.js can't
-  // send the auth header). Fetch it with auth and hand the viewer a blob URL.
-  pdfObjectUrl: async (file_id: string): Promise<string> => {
-    const res = await fetch(`${BASE_URL}/pdf/${file_id}`, { headers: authHeaders() });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return URL.createObjectURL(await res.blob());
-  },
-  warmup: () => fetch(`${BASE_URL}/health`).catch(() => {}),
-  report: (file_id: string) =>
-    fetch(`${BASE_URL}/report/${file_id}`, { headers: authHeaders() }),
+  analyze: (file_id: string) => json<{ status: string }>("/analyze", post({ file_id })),
+  status: (file_id: string) => json<StatusResponse>(`/status/${file_id}`),
+  document: (file_id: string) => json<AnalysisResult>(`/document/${file_id}`),
+  /** Owner-scoped PDF as a blob URL for the viewer. Caller revokes it. */
+  pdfObjectUrl: async (file_id: string): Promise<string> =>
+    URL.createObjectURL(await (await send(`/pdf/${file_id}`)).blob()),
+  report: (file_id: string) => send(`/report/${file_id}`),
   demandLetter: (file_id: string, sender: object, recipient: object) =>
-    fetch(`${BASE_URL}/demand-letter`, { method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ file_id, sender, recipient }) }),
+    send("/demand-letter", post({ file_id, sender, recipient })),
+  /** Ping the backend so a sleeping free-tier instance starts waking up. */
+  health: () => send("/health").then((r) => r.json()),
 };

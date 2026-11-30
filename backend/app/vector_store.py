@@ -73,10 +73,24 @@ class LocalVectorStore:
         return sorted(self._items, key=hybrid, reverse=True)[:k]
 
 
+import json
 import os
+import threading
+
+
+def _vec_literal(embedding: list[float], dim: int) -> str:
+    # Floats only (never user strings), so inlining is injection-safe; Snowflake
+    # can't bind a VECTOR parameter directly.
+    return "[" + ",".join(str(float(x)) for x in embedding) + f"]::VECTOR(FLOAT, {dim})"
 
 
 class SnowflakeVectorStore:
+    """Optional remote backend (VECTOR_BACKEND=snowflake).
+
+    Mirrors LocalVectorStore's behavior: stores the full statute (citation, tags,
+    source URL) and applies the same keyword-overlap boost on top of Snowflake's
+    cosine ranking. Each call opens and closes its own connection."""
+
     def __init__(self, conn_factory: Callable[[], Any], dim: int = 768,
                  table: str = "STATUTES") -> None:
         self._conn_factory = conn_factory
@@ -84,36 +98,60 @@ class SnowflakeVectorStore:
         self._table = table
 
     def seed(self, statutes: list[Statute]) -> None:
+        """Idempotent: replaces the table contents, so re-seeding never duplicates rows."""
         conn = self._conn_factory()
-        cur = conn.cursor()
         try:
-            for s in statutes:
-                vec = "[" + ",".join(str(x) for x in (s.embedding or [])) + "]"
-                cur.execute(
-                    f"INSERT INTO {self._table} (id, chapter, section, title, text, embedding) "
-                    f"SELECT %s, %s, %s, %s, %s, {vec}::VECTOR(FLOAT, {self._dim})",
-                    (s.id, s.chapter, s.section, s.title, s.text),
-                )
+            cur = conn.cursor()
+            try:
+                cur.execute(f"DELETE FROM {self._table}")
+                for s in statutes:
+                    cur.execute(
+                        f"INSERT INTO {self._table} (id, chapter, section, title, text, "
+                        f"citation, topic_tags, source_url, embedding) "
+                        f"SELECT %s, %s, %s, %s, %s, %s, %s, %s, "
+                        f"{_vec_literal(s.embedding or [], self._dim)}",
+                        (s.id, s.chapter, s.section, s.title, s.text, s.citation,
+                         json.dumps(s.topic_tags), s.source_url),
+                    )
+                conn.commit()
+            finally:
+                cur.close()
         finally:
-            cur.close()
+            conn.close()
 
     def search(self, embedding: list[float], k: int, query_text: str = "") -> list[Statute]:
-        # query_text is accepted for interface parity with LocalVectorStore; the
-        # DB path ranks purely by vector similarity for now.
-        vec = "[" + ",".join(str(x) for x in embedding) + "]"
+        # Over-fetch by cosine, then re-rank with the same hybrid score the local
+        # store uses so both backends retrieve the same way.
+        fetch = max(k * 3, k)
         sql = (
-            f"SELECT id, chapter, section, title, text FROM {self._table} "
-            f"ORDER BY VECTOR_COSINE_SIMILARITY(embedding, {vec}::VECTOR(FLOAT, {self._dim})) "
-            f"DESC LIMIT %s"
+            f"SELECT id, chapter, section, title, text, citation, topic_tags, source_url, "
+            f"VECTOR_COSINE_SIMILARITY(embedding, {_vec_literal(embedding, self._dim)}) AS score "
+            f"FROM {self._table} ORDER BY score DESC LIMIT %s"
         )
         conn = self._conn_factory()
-        cur = conn.cursor()
         try:
-            cur.execute(sql, (k,))
-            rows = cur.fetchall()
-            return [Statute(id=r[0], chapter=r[1], section=r[2], title=r[3], text=r[4]) for r in rows]
+            cur = conn.cursor()
+            try:
+                cur.execute(sql, (fetch,))
+                rows = cur.fetchall()
+            finally:
+                cur.close()
         finally:
-            cur.close()
+            conn.close()
+        scored = []
+        for r in rows:
+            tags = r[6] if len(r) > 6 else None
+            try:
+                tag_list = json.loads(tags) if isinstance(tags, str) else list(tags or [])
+            except ValueError:
+                tag_list = []
+            st = Statute(id=r[0], chapter=r[1], section=r[2], title=r[3], text=r[4],
+                         citation=(r[5] if len(r) > 5 else "") or "", topic_tags=tag_list,
+                         source_url=(r[7] if len(r) > 7 else "") or "")
+            score = float(r[8]) if len(r) > 8 and r[8] is not None else 0.0
+            scored.append((score + _KEYWORD_BOOST * _keyword_overlap(query_text, st), st))
+        scored.sort(key=lambda t: t[0], reverse=True)
+        return [st for _, st in scored[:k]]
 
 
 def _load_private_key(path: str):
@@ -128,7 +166,10 @@ def _load_private_key(path: str):
 
 
 def _default_snowflake_conn():
-    import snowflake.connector
+    try:
+        import snowflake.connector
+    except ImportError as exc:
+        raise RuntimeError("Install requirements-snowflake.txt to use VECTOR_BACKEND=snowflake") from exc
     kwargs = dict(
         account=os.environ["SNOWFLAKE_ACCOUNT"],
         user=os.environ["SNOWFLAKE_USER"],
@@ -156,18 +197,20 @@ class CortexEmbedder:
     """Computes embeddings via Snowflake Cortex EMBED_TEXT_768 (in-database).
 
     Exposes the same `.embed(text) -> list[float]` interface as GeminiClient, so it
-    can drive retrieval without an external embedding API. One connection is cached
-    and reused across calls (a document produces one embed per page)."""
+    can drive retrieval without an external embedding API. Analysis embeds chunks
+    from several worker threads at once and a Snowflake connection isn't safe to
+    share, so each thread lazily opens and reuses its own connection."""
 
     def __init__(self, conn_factory: Callable[[], Any], model: Optional[str] = None) -> None:
         self._conn_factory = conn_factory
         self._model = model or os.environ.get("CORTEX_EMBED_MODEL", "snowflake-arctic-embed-m-v1.5")
-        self._conn: Any = None
+        self._local = threading.local()
 
     def _cursor(self):
-        if self._conn is None:
-            self._conn = self._conn_factory()
-        return self._conn.cursor()
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = self._local.conn = self._conn_factory()
+        return conn.cursor()
 
     def embed(self, text: str) -> list[float]:
         cur = self._cursor()
@@ -182,7 +225,7 @@ def get_embedder():
     """Return the retrieval embedder for the active backend.
 
     - snowflake: Cortex EMBED_TEXT_768 (in-DB, no external embedding key).
-    - local: Gemini embeddings (google-generativeai)."""
+    - local: Gemini embeddings (google-genai)."""
     backend = os.environ.get("VECTOR_BACKEND", "local").lower()
     if backend == "snowflake":
         return CortexEmbedder(conn_factory=_default_snowflake_conn)

@@ -19,3 +19,11 @@ class JobRegistry:
     def get(self, file_id: str) -> JobStatus | None:
         with self._lock:
             return self._jobs.get(file_id)
+
+    def remove(self, file_id: str) -> None:
+        with self._lock:
+            self._jobs.pop(file_id, None)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._jobs)

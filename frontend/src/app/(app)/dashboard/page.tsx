@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, CaseSummary } from "@/lib/api";
+import { useSession } from "@/lib/auth";
 
 const RISK_COLOR: Record<string, string> = {
-  High: "var(--sev-illegal)",
-  Medium: "var(--sev-high)",
+  Critical: "var(--sev-illegal)",
+  High: "var(--sev-high)",
+  Medium: "var(--sev-medium)",
   Low: "var(--sev-favorable)",
 };
 
@@ -28,17 +30,8 @@ function CaseCard({ c, i }: { c: CaseSummary; i: number }) {
   return (
     <Link
       href={href}
-      className="group relative flex flex-col gap-4 overflow-hidden rounded-2xl p-5 transition-all"
-      style={{
-        background: "rgba(250,249,245,0.7)",
-        border: "1px solid rgba(107,107,99,0.12)",
-        backdropFilter: "blur(8px)",
-        WebkitBackdropFilter: "blur(8px)",
-        boxShadow: "0 2px 8px rgba(20,20,19,0.04)",
-        animation: `slideUp 0.5s cubic-bezier(.16,1,.3,1) ${i * 60}ms both`,
-      }}
-      onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-3px)"; e.currentTarget.style.boxShadow = "0 12px 32px rgba(20,20,19,0.10)"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 2px 8px rgba(20,20,19,0.04)"; }}
+      className="lift group relative flex flex-col gap-4 overflow-hidden rounded-2xl border border-[rgba(107,107,99,0.12)] bg-[rgba(250,249,245,0.7)] p-5 shadow-[0_2px_8px_rgba(20,20,19,0.04)] backdrop-blur-sm"
+      style={{ animation: `slideUp 0.5s cubic-bezier(.16,1,.3,1) ${i * 60}ms both` }}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -93,12 +86,24 @@ function CaseCard({ c, i }: { c: CaseSummary; i: number }) {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const email = useSession();
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Case history needs an account; guests are sent to sign in.
   useEffect(() => {
+    if (email === null) router.replace("/login");
+    if (!email) return;
     api.listCases().then(setCases).catch((e) => setError((e as Error).message));
-  }, []);
+  }, [email, router]);
+
+  if (!email) {
+    return (
+      <main className="flex min-h-[60vh] items-center justify-center">
+        <p className="text-sm text-[var(--ink-subtle)]">Loading…</p>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto w-full max-w-5xl px-6 py-12">
@@ -108,19 +113,14 @@ export default function DashboardPage() {
             Your cases
           </h1>
           <p className="mt-1 text-sm" style={{ color: "var(--ink-muted)" }}>
-            Every lease you&rsquo;ve analysed, with its findings.
+            Every lease you&rsquo;ve analysed, with its findings. Demo accounts may be reset
+            when the server restarts.
           </p>
         </div>
         <button
           type="button"
           onClick={() => router.push("/analyze")}
-          className="rounded-full px-5 py-2.5 text-sm font-medium"
-          style={{
-            background: "var(--accent)", color: "#fff", border: "none", cursor: "pointer",
-            boxShadow: "0 2px 10px rgba(217,119,87,0.28)",
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-deep)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = "var(--accent)"; }}
+          className="btn-primary px-5 py-2.5"
         >
           + New analysis
         </button>
