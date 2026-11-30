@@ -33,6 +33,7 @@ class Finding(BaseModel):
     severity: Severity
     color: str
     statute_citation: Optional[str] = None
+    statute_id: str = ""          # corpus id (e.g. "186-15B"); keys remedy de-duplication
     explanation: str
     damages_estimate: Optional[float] = None
     position: Optional[HighlightPosition] = None
@@ -56,8 +57,9 @@ class Metadata(BaseModel):
     securityDeposit: str = ""
 
 class DeidentificationSummary(BaseModel):
-    redactedEntities: dict[str, int] = {}
-    encryptionStatus: str = "disabled"
+    redactedEntities: dict[str, int] = {}   # entity type -> count removed before the LLM
+    totalRedacted: int = 0
+    method: str = "regex + spaCy/Presidio NER, on-server"
 
 class TopIssue(BaseModel):
     title: str
@@ -79,7 +81,7 @@ class AnalysisResult(BaseModel):
 
 class JobStatus(BaseModel):
     file_id: str
-    status: str  # uploaded | processing | metadata_extracted | completed | failed
+    status: str  # uploaded | processing | completed | failed
     progress: int = 0
     message: str = ""
     filename: Optional[str] = None

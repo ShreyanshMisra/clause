@@ -57,9 +57,36 @@ def test_embed_delegates_to_client():
 
 def test_draft_demand_letter_returns_text():
     from app.llm_service import FindingDraft
-    from app.models import Metadata
     svc = LLMService(FakeClient({}))
     draft = FindingDraft(quoted_text="q", page=1, category="Deposit", severity="illegal",
                          statute_citation="c.186", explanation="e", damages_estimate=100)
-    html = svc.draft_demand_letter([draft], Metadata(), {"name": "T"}, {"name": "L"})
+    html = svc.draft_demand_letter([draft], {"name": "T"}, {"name": "L"})
     assert html == "<p>letter body</p>"
+
+
+def test_demand_letter_keeps_party_pii_out_of_prompt():
+    """Names/addresses typed into the form never reach the LLM; tokens are filled after."""
+    from app.llm_service import FindingDraft
+    seen = {}
+    class TokenClient:
+        def generate_text(self, prompt):
+            seen["prompt"] = prompt
+            return "<p>From [SENDER_NAME], [SENDER_ADDRESS] to [RECIPIENT_NAME]</p>"
+    svc = LLMService(TokenClient())
+    draft = FindingDraft(quoted_text="q", page=1, category="Deposit", severity="illegal",
+                         statute_citation="c.186", explanation="e", damages_estimate=None)
+    html = svc.draft_demand_letter([draft], {"name": "Jane Roe", "address": "1 Elm St"},
+                                   {"name": "<b>Acme</b>"})
+    assert "Jane Roe" not in seen["prompt"] and "1 Elm St" not in seen["prompt"]
+    assert "From Jane Roe, 1 Elm St to &lt;b&gt;Acme&lt;/b&gt;" in html
+
+
+def test_extract_metadata_uses_fast_model():
+    calls = []
+    class Main:
+        def generate_json(self, prompt, schema=None): calls.append("main"); return {}
+    class Fast:
+        def generate_json(self, prompt, schema=None):
+            calls.append("fast"); return {"monthlyRent": "$900"}
+    md = LLMService(Main(), fast_client=Fast()).extract_metadata("doc")
+    assert calls == ["fast"] and md.monthlyRent == "$900"

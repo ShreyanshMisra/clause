@@ -1,24 +1,15 @@
+"""PII redaction — runs entirely on our server (regex + local spaCy/Presidio NER).
+
+No external service ever sees unredacted text: detection is local, and only the
+redacted output is sent to the LLM.
+"""
 import os
 import re
+import threading
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
-from app.pii_llm import llm_pii_spans
 from app.redaction_map import RedactionSpan
-
-# Optional fast-model client for the LLM PII assist layer, injected at startup
-# (see main._init_services). None keeps redaction pure/regex+NER-only for tests.
-_pii_client: Any = None
-
-
-def set_pii_client(client: Any) -> None:
-    global _pii_client
-    _pii_client = client
-
-
-def _llm_assist_enabled() -> bool:
-    return (_pii_client is not None
-            and os.environ.get("PII_LLM_ASSIST", "").lower() in ("1", "true", "yes", "on"))
 
 
 @dataclass
@@ -81,6 +72,9 @@ def _allowed(span: str) -> bool:
 
 _analyzer: Any = None
 _ner_unavailable = False
+# Startup warms the model on a background thread while the first upload may also
+# need it; the lock makes sure it is only built once.
+_ner_lock = threading.Lock()
 
 
 def _get_ner():
@@ -93,6 +87,14 @@ def _get_ner():
         return None
     if _analyzer is not None:
         return _analyzer
+    with _ner_lock:
+        if _analyzer is not None or _ner_unavailable:
+            return _analyzer
+        return _build_ner()
+
+
+def _build_ner():
+    global _analyzer, _ner_unavailable
     try:
         from presidio_analyzer import AnalyzerEngine
         from presidio_analyzer.nlp_engine import NlpEngineProvider
@@ -119,10 +121,6 @@ def _collect_spans(text: str) -> list[tuple[int, int, str]]:
         for r in analyzer.analyze(text=text, entities=_NER_ENTITIES, language="en"):
             if r.score >= _NER_SCORE_THRESHOLD and not _allowed(text[r.start:r.end]):
                 raw.append((r.start, r.end, _ENTITY_PLACEHOLDER.get(r.entity_type, r.entity_type)))
-    if _llm_assist_enabled():
-        for s in llm_pii_spans(text, _pii_client):
-            if not _allowed(text[s.start:s.end]):
-                raw.append((s.start, s.end, s.entity_type))
     return raw
 
 
@@ -138,17 +136,22 @@ def _resolve_overlaps(raw: list[tuple[int, int, str]]) -> list[tuple[int, int, s
     return kept
 
 
-def redact(text: str) -> RedactionResult:
+def redact(text: str, placeholders: Optional[dict[tuple[str, str], int]] = None) -> RedactionResult:
     """Redact PII before the text reaches the LLM / Cortex.
 
     Offset-based: PII is detected on the ORIGINAL text (regex + Presidio/spaCy NER),
     overlaps are resolved, and each removed span gets a *consistent* placeholder
     (same value -> same `[TYPE_n]`). Returns the redacted text, a per-type count
     summary, and the list of `RedactionSpan`s (original offsets) so callers can map
-    an LLM's redacted quote back to the source text for PDF highlighting."""
+    an LLM's redacted quote back to the source text for PDF highlighting.
+
+    Pass the same `placeholders` dict for every page of a document so a value keeps
+    one placeholder document-wide (otherwise `[PERSON_1]` on page 1 and page 2 could
+    be different people, which breaks metadata restoration)."""
     kept = _resolve_overlaps(_collect_spans(text))
 
-    placeholders: dict[tuple[str, str], int] = {}
+    if placeholders is None:
+        placeholders = {}
     spans: list[RedactionSpan] = []
     summary: dict[str, int] = {}
     for start, end, et in kept:

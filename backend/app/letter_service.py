@@ -1,5 +1,5 @@
-import re
 from typing import Optional
+import nh3
 from weasyprint import HTML, default_url_fetcher
 
 _STYLE = (
@@ -34,11 +34,17 @@ def _damages_table(rows: list[tuple[str, str, float]]) -> str:
             "<thead><tr><th>Issue</th><th>Statute</th><th>Amount</th></tr></thead>"
             f"<tbody>{body}</tbody></table>")
 
-# Strip tags that can execute or pull in external/local resources. Defense in depth on
-# top of the url_fetcher below, since the letter body is LLM-generated (untrusted).
-_DANGEROUS_TAGS = re.compile(
-    r"<\s*/?\s*(script|iframe|object|embed|link|meta|base|style)\b[^>]*>", re.IGNORECASE
-)
+# The letter body is LLM-generated (untrusted), so it is reduced to an allowlist of
+# plain prose markup: no attributes, no URLs, no images/scripts/styles. Anything not
+# listed is dropped (with its contents for script/style). Defense in depth on top of
+# the blocking url_fetcher below.
+_ALLOWED_TAGS = {"p", "br", "strong", "em", "b", "i", "u", "ul", "ol", "li",
+                 "h2", "h3", "blockquote"}
+
+
+def sanitize_letter_html(body_html: str) -> str:
+    return nh3.clean(body_html or "", tags=_ALLOWED_TAGS, attributes={},
+                     url_schemes=set(), strip_comments=True)
 
 
 def _blocking_url_fetcher(url: str):
@@ -57,7 +63,7 @@ def build_letter_html(body_html: str, title: str = "Demand Letter",
                       damages_rows: Optional[list[tuple[str, str, float]]] = None) -> str:
     """Assemble the full letter HTML: sanitized LLM prose plus a deterministic
     damages table. Exposed separately so it can be unit-tested without WeasyPrint."""
-    safe_body = _DANGEROUS_TAGS.sub("", body_html or "")
+    safe_body = sanitize_letter_html(body_html)
     safe_title = (title or "").replace("<", "&lt;").replace(">", "&gt;")
     damages_html = _damages_table(damages_rows or [])
     # Build without str.format so literal braces in the LLM output can't break rendering.

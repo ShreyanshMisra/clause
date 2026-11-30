@@ -1,31 +1,55 @@
 from app.gemini_client import GeminiClient
 
-class FakeResp:
-    def __init__(self, text): self.text = text
 
-class FakeModel:
-    def __init__(self, text): self._text = text; self.last_kwargs = None
-    def generate_content(self, prompt, **kwargs): self.last_kwargs = kwargs; return FakeResp(self._text)
+class FakeGen:
+    def __init__(self, text, fail_with_schema=False):
+        self._text = text; self.calls = []; self._fail = fail_with_schema
+    def __call__(self, prompt, config):
+        self.calls.append(config)
+        if self._fail and "response_json_schema" in config:
+            raise ValueError("schema unsupported")
+        return self._text
+
 
 def test_generate_json_parses_fenced_block():
-    client = GeminiClient(model=FakeModel('```json\n{"a": 1}\n```'), embed_fn=lambda t: [0.0])
+    client = GeminiClient(generate_fn=FakeGen('```json\n{"a": 1}\n```'))
     assert client.generate_json("p") == {"a": 1}
 
+
 def test_generate_json_returns_empty_on_garbage():
-    client = GeminiClient(model=FakeModel("not json at all"), embed_fn=lambda t: [0.0])
+    client = GeminiClient(generate_fn=FakeGen("not json at all"))
     assert client.generate_json("p") == {}
 
+
 def test_generate_json_passes_schema_to_model():
-    model = FakeModel('{"ok": true}')
-    client = GeminiClient(model=model, embed_fn=lambda t: [0.0])
+    gen = FakeGen('{"ok": true}')
     schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
-    assert client.generate_json("p", schema=schema) == {"ok": True}
-    cfg = model.last_kwargs["generation_config"]
-    assert cfg["response_schema"] == schema
+    assert GeminiClient(generate_fn=gen).generate_json("p", schema=schema) == {"ok": True}
+    cfg = gen.calls[-1]
+    assert cfg["response_json_schema"] == schema
     assert cfg["response_mime_type"] == "application/json"
+    assert cfg["temperature"] == 0
+
 
 def test_generate_json_without_schema_omits_schema_config():
-    model = FakeModel('{"ok": true}')
-    client = GeminiClient(model=model, embed_fn=lambda t: [0.0])
-    client.generate_json("p")
-    assert "response_schema" not in model.last_kwargs["generation_config"]
+    gen = FakeGen('{"ok": true}')
+    GeminiClient(generate_fn=gen).generate_json("p")
+    assert "response_json_schema" not in gen.calls[-1]
+
+
+def test_generate_json_retries_without_schema_when_rejected():
+    gen = FakeGen('{"ok": true}', fail_with_schema=True)
+    assert GeminiClient(generate_fn=gen).generate_json("p", schema={"type": "object"}) == {"ok": True}
+    assert len(gen.calls) == 2
+
+
+def test_embed_uses_batch_function():
+    client = GeminiClient(embed_fn=lambda texts: [[float(len(t))] for t in texts])
+    assert client.embed("abc") == [3.0]
+    assert client.embed_many(["a", "bb"]) == [[1.0], [2.0]]
+
+
+def test_embed_model_name_strips_legacy_prefix(monkeypatch):
+    from app.gemini_client import embed_model_name
+    monkeypatch.setenv("GEMINI_EMBED_MODEL", "models/gemini-embedding-001")
+    assert embed_model_name() == "gemini-embedding-001"

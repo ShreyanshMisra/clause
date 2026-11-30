@@ -54,3 +54,13 @@ def test_render_letter_strips_dangerous_tags_and_survives_braces():
            '<img src="file:///etc/passwd">'
     pdf = render_letter_pdf(body, title="<b>x</b>")
     assert pdf[:4] == b"%PDF"
+
+
+def test_letter_sanitizer_is_an_allowlist():
+    from app.letter_service import sanitize_letter_html
+    out = sanitize_letter_html('<p onclick="x()">Hi <a href="http://evil">link</a>'
+                               '<img src="file:///etc/passwd"><svg><script>alert(1)</script></svg>'
+                               '<style>body{}</style><strong>firm</strong></p>')
+    assert "<p>" in out and "<strong>firm</strong>" in out
+    for bad in ("onclick", "href", "<img", "<svg", "<script", "alert", "<style", "<a"):
+        assert bad not in out

@@ -81,7 +81,7 @@ _ANALYZE_SCHEMA = {
                     "recommended_action": {"type": "string"},
                     "confidence": {"type": "number"},
                     "explanation": {"type": "string"},
-                    "damages_estimate": {"type": "number", "nullable": True},
+                    "damages_estimate": {"type": ["number", "null"]},
                 },
                 "required": ["quoted_text", "category", "severity", "statute_id"],
             },
@@ -115,15 +115,41 @@ def _match_statute(cite: str, statutes: list[Statute]) -> Optional[Statute]:
             return s
     return None
 
+# Party details the user types into the demand-letter form are personal data. The
+# model only ever sees these opaque tokens; the real values are substituted (HTML-
+# escaped) after generation, so no names or addresses reach the LLM.
+LETTER_TOKENS = {
+    "[SENDER_NAME]": ("sender", "name"),
+    "[SENDER_ADDRESS]": ("sender", "address"),
+    "[RECIPIENT_NAME]": ("recipient", "name"),
+    "[RECIPIENT_ADDRESS]": ("recipient", "address"),
+}
+
+
+def _esc(s: str) -> str:
+    return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def fill_letter_tokens(body_html: str, sender: dict, recipient: dict) -> str:
+    """Swap the party tokens in a model-drafted letter for the user's real values."""
+    parties = {"sender": sender or {}, "recipient": recipient or {}}
+    for token, (who, field) in LETTER_TOKENS.items():
+        value = str(parties[who].get(field) or "").strip()
+        body_html = body_html.replace(token, _esc(value).replace("\n", "<br>"))
+    return body_html
+
+
 class LLMService:
-    def __init__(self, client) -> None:
+    def __init__(self, client, fast_client=None) -> None:
         self._client = client
+        # Cheap model for extraction-style steps; falls back to the main model.
+        self._fast = fast_client or client
 
     def embed(self, text: str) -> list[float]:
         return self._client.embed(text)
 
     def extract_metadata(self, text: str) -> Metadata:
-        data = self._client.generate_json(_META_PROMPT.format(text=text[:8000]))
+        data = self._fast.generate_json(_META_PROMPT.format(text=text[:8000]))
         p = data.get("parties", {}) or {}
         return Metadata(
             parties=Parties(landlord=p.get("landlord", ""), tenant=p.get("tenant", ""),
@@ -173,8 +199,8 @@ class LLMService:
             ))
         return out
 
-    def draft_demand_letter(self, findings: list[FindingDraft], metadata: Metadata,
-                            sender: dict, recipient: dict) -> str:
+    def draft_demand_letter(self, findings: list[FindingDraft], sender: dict,
+                            recipient: dict) -> str:
         issues = "\n".join(
             f"- {f.category} ({f.severity}) [{f.statute_citation}]: {f.explanation}"
             + (f" Reasoning: {f.legal_reasoning}" if f.legal_reasoning else "")
@@ -184,7 +210,10 @@ class LLMService:
             + "Draft the BODY (HTML paragraphs only, no <html>/<head>, and do NOT include a "
             "damages table — that is added separately) of a firm but professional demand letter "
             "from a Massachusetts tenant to a landlord. Cite each issue's statute, explain the "
-            "violation, and demand remedy within 30 days.\n\n"
-            f"SENDER: {sender}\nRECIPIENT: {recipient}\nISSUES:\n{issues}"
+            "violation, and demand remedy within 30 days. Refer to the parties ONLY with "
+            "these exact placeholder tokens, which are filled in later: [SENDER_NAME], "
+            "[SENDER_ADDRESS], [RECIPIENT_NAME], [RECIPIENT_ADDRESS]. Never invent names "
+            "or addresses.\n\n"
+            f"ISSUES:\n{issues}"
         )
-        return self._client.generate_text(prompt)
+        return fill_letter_tokens(self._client.generate_text(prompt), sender, recipient)

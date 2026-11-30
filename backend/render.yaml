@@ -9,15 +9,31 @@ services:
     envVars:
       - key: GEMINI_API_KEY
         sync: false
+      # Stable session-signing key. Without it every restart (and the free tier
+      # sleeps often) mints a new random key and signs everyone out.
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENV
+        value: production          # hides /docs, marks the session cookie Secure
       - key: VECTOR_BACKEND
-        value: local
-      # Adjudication + fast models. Pinned so the deploy never falls back to a
-      # stale code default (an unavailable model 404s and every analysis fails).
+        value: local               # in-memory hybrid index; snowflake is opt-in
+      # Adjudication + fast models. Pinned so a deploy never falls back to a stale
+      # code default (an unavailable model 404s and every analysis fails).
       - key: GEMINI_MODEL
         value: gemini-3.1-pro-preview
       - key: GEMINI_FAST_MODEL
-        value: gemini-3.5-flash
+        value: gemini-3.6-flash
+      - key: GEMINI_EMBED_MODEL
+        value: gemini-embedding-001  # must match app/data/ma_statutes_embeddings.json
       - key: ALLOWED_ORIGINS
         sync: false
-        # REQUIRED: set to your Vercel URL, e.g. https://clause-yourapp.vercel.app
-        # Comma-separate multiple origins. Without this, the deployed frontend is CORS-blocked.
+        # Only needed for direct cross-origin calls; the Vercel frontend proxies /api/*
+        # through its own origin. Set to your Vercel URL, e.g. https://clauselegal.vercel.app
+    # Storage note: the free plan's disk is ephemeral, so SQLite (accounts/cases) and
+    # uploaded PDFs reset on every restart/redeploy — the UI labels accounts as
+    # demo-ephemeral. For durable storage on a paid plan, attach a disk and point
+    # DATA_DIR at it:
+    #   disk:
+    #     name: clause-data
+    #     mountPath: /var/data
+    #   (and add envVar DATA_DIR=/var/data)

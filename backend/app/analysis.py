@@ -7,7 +7,7 @@ from app.highlight import build_highlight
 from app.jobs import JobRegistry
 from app.llm_service import LLMService
 from app.redaction_map import RedactionSpan
-from app.remedy import compute_damages, money
+from app.remedy import compute_damages, money, total_damages
 from app.vector_store import VectorStore
 
 _RISK_ORDER = {Severity.illegal: 3, Severity.high: 2, Severity.medium: 1, Severity.favorable: 0}
@@ -102,13 +102,13 @@ def analyze_document(file_id: str, pdf_path: str, redacted_pages: list[str],
                       for i, d in enumerate(drafts)]
 
         max_sev = max((_RISK_ORDER[h.severity] for h in highlights), default=0)
-        total_damages = sum(h.damages_estimate or 0 for h in highlights)
+        recovery = total_damages([h.model_dump() for h in highlights])
         top = sorted([h for h in highlights if h.severity != Severity.favorable],
                      key=lambda h: _RISK_ORDER[h.severity], reverse=True)[:3]
         summary = AnalysisSummary(
             overallRisk=_RISK_LABEL[max_sev],
             issuesFound=len([h for h in highlights if h.severity != Severity.favorable]),
-            estimatedRecovery=f"${total_damages:,.0f}",
+            estimatedRecovery=f"${recovery:,.0f}",
             topIssues=[TopIssue(title=h.category, severity=h.severity.value,
                                 amount=(f"${h.damages_estimate:,.0f}" if h.damages_estimate else None))
                        for h in top],

@@ -76,3 +76,12 @@ def test_redaction_recall_on_mixed_structured_pii():
         assert leaked not in result.redacted_text, f"{leaked!r} leaked through redaction"
     for kind in ("CREDIT_CARD", "SSN", "EMAIL", "PHONE", "ADDRESS", "PO_BOX"):
         assert result.summary.get(kind, 0) >= 1, f"expected a {kind} redaction"
+
+
+def test_shared_placeholders_are_consistent_across_pages():
+    from app.pii_service import redact
+    shared: dict = {}
+    p1 = redact("Contact jane@example.com today.", shared)
+    p2 = redact("Again: jane@example.com and bob@example.com.", shared)
+    assert "[EMAIL_1]" in p1.redacted_text
+    assert "[EMAIL_1]" in p2.redacted_text and "[EMAIL_2]" in p2.redacted_text

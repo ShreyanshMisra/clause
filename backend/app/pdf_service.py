@@ -10,6 +10,51 @@ class Page:
     width: float
     height: float
 
+class PdfRejected(ValueError):
+    """An upload we can't analyze; the message is safe to show the user."""
+
+
+# Below this many extracted characters across the whole document we assume a
+# scanned/image-only PDF (no text layer) rather than reporting "0 issues found".
+MIN_TEXT_CHARS = 50
+
+
+def looks_like_pdf(data: bytes) -> bool:
+    # The header may be preceded by a little junk; the spec allows it in the first 1KB.
+    return b"%PDF-" in data[:1024]
+
+
+def load_pages(pdf_path: str, max_pages: int) -> list[Page]:
+    """Open and validate an uploaded PDF, returning its pages.
+
+    Raises PdfRejected for corrupt, password-protected, oversized, or text-less
+    (scanned) documents so the API can answer 400 with a clear message."""
+    try:
+        doc = fitz.open(pdf_path)
+    except Exception as exc:
+        raise PdfRejected("This file couldn't be read as a PDF. It may be corrupt.") from exc
+    try:
+        if doc.needs_pass or doc.is_encrypted:
+            raise PdfRejected("This PDF is password-protected. Remove the password and try again.")
+        if doc.page_count == 0:
+            raise PdfRejected("This PDF has no pages.")
+        if doc.page_count > max_pages:
+            raise PdfRejected(f"Document exceeds {max_pages} pages for this demo.")
+        try:
+            pages = [Page(number=i + 1, text=p.get_text("text"),
+                          width=p.rect.width, height=p.rect.height)
+                     for i, p in enumerate(doc)]
+        except Exception as exc:
+            raise PdfRejected("This PDF is damaged and its text couldn't be extracted.") from exc
+    finally:
+        doc.close()
+    if sum(len(p.text.strip()) for p in pages) < MIN_TEXT_CHARS:
+        raise PdfRejected("This looks like a scanned (image-only) PDF. Clause needs a PDF "
+                          "with selectable text. Try exporting the lease to PDF again or "
+                          "running OCR first.")
+    return pages
+
+
 def extract_pages(pdf_path: str) -> list[Page]:
     doc = fitz.open(pdf_path)
     pages = []
