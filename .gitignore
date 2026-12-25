@@ -9,7 +9,6 @@ venv/
 /tmp/
 .DS_Store
 backend/.pytest_cache
-backend/pytest.ini
 docs/superpowers
 frontend/AGENTS.md
 frontend/CLAUDE.md
@@ -23,4 +22,16 @@ backend/SNOWFLAKE.md
 backend/rsa_key.p8
 backend/rsa_key.pub
 *.p8
-.claude
+.claude/*
+!.claude/settings.json
+!.claude/skills/
+
+# Secrets, logs and local agent files
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+.vercel/
+CLAUDE.local.md
+.codex/
